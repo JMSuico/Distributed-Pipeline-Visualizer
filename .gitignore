@@ -1,0 +1,6 @@
+node_modules
+dist
+dist-electron
+temp
+*.log
+.DS_Store

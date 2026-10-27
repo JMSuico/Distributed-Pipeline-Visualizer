@@ -1,0 +1,53 @@
+{
+  "name": "distributed-pipeline-visualizer",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "2-Layer Distributed Pipeline Desktop Application for Parallel and Distributed Computing",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "test": "vitest run",
+    "start:orchestrator": "tsx src/backend/orchestrator/server.ts",
+    "start:worker1": "tsx src/backend/workers/worker1-extract.ts",
+    "start:worker2": "tsx src/backend/workers/worker2-transform.ts",
+    "start:worker3": "tsx src/backend/workers/worker3-package.ts",
+    "start:backend": "concurrently -n \"ORCH,W1,W2,W3\" -c \"cyan,blue,magenta,yellow\" \"npm run start:orchestrator\" \"npm run start:worker1\" \"npm run start:worker2\" \"npm run start:worker3\"",
+    "build:electron": "tsc -p tsconfig.electron.json && node -e \"import('node:fs').then(fs => fs.writeFileSync('dist-electron/package.json', JSON.stringify({type:'commonjs'})))\"",
+    "electron:dev": "concurrently -k \"npm run dev\" \"wait-on tcp:5173 && electron .\"",
+    "start": "npm run start:backend"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.16",
+    "archiver": "^7.0.1",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "lucide-react": "^1.16.0",
+    "multer": "^1.4.5-lts.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/adm-zip": "^0.5.7",
+    "@types/archiver": "^6.0.3",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/multer": "^1.4.12",
+    "@types/node": "^22.10.1",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/ws": "^8.5.13",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "concurrently": "^9.1.0",
+    "electron": "^33.2.1",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.16",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3",
+    "vitest": "^2.1.8",
+    "wait-on": "^8.0.1"
+  }
+}

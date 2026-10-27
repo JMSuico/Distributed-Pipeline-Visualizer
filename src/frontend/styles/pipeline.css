@@ -1,0 +1,69 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@keyframes flowDash {
+  from {
+    stroke-dashoffset: 32;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes pulseGlowGreen {
+  0%, 100% {
+    box-shadow: 0 0 15px rgba(74, 222, 128, 0.5), inset 0 0 10px rgba(74, 222, 128, 0.2);
+    border-color: #4ade80;
+  }
+  50% {
+    box-shadow: 0 0 30px rgba(74, 222, 128, 0.8), inset 0 0 15px rgba(74, 222, 128, 0.4);
+    border-color: #86efac;
+  }
+}
+
+@keyframes pulseGlowRed {
+  0%, 100% {
+    box-shadow: 0 0 15px rgba(239, 68, 68, 0.5), inset 0 0 10px rgba(239, 68, 68, 0.2);
+    border-color: #ef4444;
+  }
+  50% {
+    box-shadow: 0 0 30px rgba(239, 68, 68, 0.8), inset 0 0 15px rgba(239, 68, 68, 0.4);
+    border-color: #f87171;
+  }
+}
+
+.anim-flow-blue {
+  stroke-dasharray: 8 8;
+  animation: flowDash 0.8s linear infinite;
+  filter: drop-shadow(0 0 6px #3b82f6);
+}
+
+.anim-flow-red {
+  stroke-dasharray: 6 6;
+  filter: drop-shadow(0 0 8px #ef4444);
+}
+
+.node-processing {
+  animation: pulseGlowGreen 1.8s ease-in-out infinite;
+}
+
+.node-error {
+  animation: pulseGlowRed 1.5s ease-in-out infinite;
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0b0f19;
+}
+::-webkit-scrollbar-thumb {
+  background: #1e293b;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #334155;
+}
