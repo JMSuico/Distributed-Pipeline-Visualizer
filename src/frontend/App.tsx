@@ -6,8 +6,8 @@ import { PipelineCanvas } from './components/PipelineCanvas.js';
 import { OutputCard } from './components/OutputCard.js';
 import { TelemetryConsole } from './components/TelemetryConsole.js';
 
-const ORCHESTRATOR_HTTP = 'http://localhost:5000';
-const ORCHESTRATOR_WS = 'ws://localhost:5000';
+const ORCHESTRATOR_HTTP = 'http://localhost:5050';
+const ORCHESTRATOR_WS = 'ws://localhost:5050';
 
 export const App: React.FC = () => {
   const [nodeStates, setNodeStates] = useState<{
@@ -37,9 +37,9 @@ export const App: React.FC = () => {
   });
 
   const [workers, setWorkers] = useState<WorkerHeartbeat[]>([
-    { nodeId: 'worker-5001', name: 'Worker 1 (Extractor)', port: 5001, status: 'idle', memoryMb: 42, uptimeSeconds: 10 },
-    { nodeId: 'worker-5002', name: 'Worker 2 (Transformer)', port: 5002, status: 'idle', memoryMb: 58, uptimeSeconds: 10 },
-    { nodeId: 'worker-5003', name: 'Worker 3 (Packager)', port: 5003, status: 'idle', memoryMb: 39, uptimeSeconds: 10 },
+    { nodeId: 'worker-5051', name: 'Worker 1 (Extractor)', port: 5051, status: 'idle', memoryMb: 42, uptimeSeconds: 10 },
+    { nodeId: 'worker-5052', name: 'Worker 2 (Transformer)', port: 5052, status: 'idle', memoryMb: 58, uptimeSeconds: 10 },
+    { nodeId: 'worker-5053', name: 'Worker 3 (Packager)', port: 5053, status: 'idle', memoryMb: 39, uptimeSeconds: 10 },
   ]);
 
   const [logs, setLogs] = useState<LogEntry[]>([
@@ -311,9 +311,9 @@ export const App: React.FC = () => {
           nodeStates={nodeStates}
           connectorStates={connectorStates}
           metrics={{
-            worker1Memory: workers.find((w) => w.port === 5001)?.memoryMb,
-            worker2Memory: workers.find((w) => w.port === 5002)?.memoryMb,
-            worker3Memory: workers.find((w) => w.port === 5003)?.memoryMb,
+            worker1Memory: workers.find((w) => w.port === 5051)?.memoryMb,
+            worker2Memory: workers.find((w) => w.port === 5052)?.memoryMb,
+            worker3Memory: workers.find((w) => w.port === 5053)?.memoryMb,
           }}
         />
 

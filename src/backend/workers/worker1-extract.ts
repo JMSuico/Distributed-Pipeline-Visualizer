@@ -7,8 +7,8 @@ import AdmZip from 'adm-zip';
 import { ExtractedPackage, FileManifestItem, NodeStatus } from '../../shared/types.js';
 
 const app = express();
-const PORT = Number(process.env.PORT) || 5001;
-const ORCHESTRATOR_URL = process.env.ORCHESTRATOR_URL || 'http://localhost:5000';
+const PORT = Number(process.env.PORT) || 5051;
+const ORCHESTRATOR_URL = process.env.ORCHESTRATOR_URL || 'http://localhost:5050';
 
 let currentNodeStatus: NodeStatus = 'idle';
 let currentActiveJob: string | null = null;

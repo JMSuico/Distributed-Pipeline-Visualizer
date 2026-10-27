@@ -43,10 +43,10 @@ Layer 1: Frontend Desktop Interface (Electron + React 19)
    │
 Layer 2: Backend Distributed Engine (Node.js Microservices)
    │
-   ├── [Port 5000] Orchestrator Hub & WebSocket Server
-   ├── [Port 5001] Worker Node 1: Ingestion & Extraction (Unpacks ZIP, SHA-256 Checksums)
-   ├── [Port 5002] Worker Node 2: Content Transformation & Analytics (Entity Parser, Merkle Root)
-   └── [Port 5003] Worker Node 3: Packaging & Output Aggregator (Builds final ZIP & Defense Report)
+   ├── [Port 5050] Orchestrator Hub & WebSocket Server
+   ├── [Port 5051] Worker Node 1: Ingestion & Extraction (Unpacks ZIP, SHA-256 Checksums)
+   ├── [Port 5052] Worker Node 2: Content Transformation & Analytics (Entity Parser, Merkle Root)
+   └── [Port 5053] Worker Node 3: Packaging & Output Aggregator (Builds final ZIP & Defense Report)
 ```
 
 ---

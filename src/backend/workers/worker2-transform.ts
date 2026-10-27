@@ -6,8 +6,8 @@ import crypto from 'node:crypto';
 import { ExtractedPackage, NodeStatus, TransformedPackage } from '../../shared/types.js';
 
 const app = express();
-const PORT = Number(process.env.PORT) || 5002;
-const ORCHESTRATOR_URL = process.env.ORCHESTRATOR_URL || 'http://localhost:5000';
+const PORT = Number(process.env.PORT) || 5052;
+const ORCHESTRATOR_URL = process.env.ORCHESTRATOR_URL || 'http://localhost:5050';
 
 let currentNodeStatus: NodeStatus = 'idle';
 let currentActiveJob: string | null = null;

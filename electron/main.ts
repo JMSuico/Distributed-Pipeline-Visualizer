@@ -35,10 +35,10 @@ function spawnWorker(name: string, scriptRelativePath: string, port: number) {
 
 function startBackendCluster() {
   console.log('[Electron Supervisor] Booting Distributed Microservice Cluster...');
-  spawnWorker('Worker-1:Extractor', 'src/backend/workers/worker1-extract.ts', 5001);
-  spawnWorker('Worker-2:Transformer', 'src/backend/workers/worker2-transform.ts', 5002);
-  spawnWorker('Worker-3:Packager', 'src/backend/workers/worker3-package.ts', 5003);
-  spawnWorker('Orchestrator-Hub', 'src/backend/orchestrator/server.ts', 5000);
+  spawnWorker('Worker-1:Extractor', 'src/backend/workers/worker1-extract.ts', 5051);
+  spawnWorker('Worker-2:Transformer', 'src/backend/workers/worker2-transform.ts', 5052);
+  spawnWorker('Worker-3:Packager', 'src/backend/workers/worker3-package.ts', 5053);
+  spawnWorker('Orchestrator-Hub', 'src/backend/orchestrator/server.ts', 5050);
 }
 
 function stopBackendCluster() {

@@ -34,7 +34,7 @@ export const ClusterStatusHeader: React.FC<ClusterStatusHeaderProps> = ({ worker
         {/* Hub / WS Status */}
         <div className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-[11px] font-mono">
           <span className={`w-2 h-2 rounded-full ${isConnectedWs ? 'bg-emerald-400 animate-pulse' : 'bg-alertred'}`}></span>
-          <span className="text-slate-300">Hub :5000</span>
+          <span className="text-slate-300">Hub :5050</span>
         </div>
 
         {/* Worker 1 */}

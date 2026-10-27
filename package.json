@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "test": "vitest run",
+    "audit:challenge": "tsx tests/hard-challenge-verify.ts",
     "start:orchestrator": "tsx src/backend/orchestrator/server.ts",
     "start:worker1": "tsx src/backend/workers/worker1-extract.ts",
     "start:worker2": "tsx src/backend/workers/worker2-transform.ts",

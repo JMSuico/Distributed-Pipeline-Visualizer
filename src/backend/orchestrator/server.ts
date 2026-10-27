@@ -13,10 +13,10 @@ const app = express();
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
 
-const PORT = Number(process.env.PORT) || 5000;
-const WORKER1_URL = process.env.WORKER1_URL || 'http://localhost:5001';
-const WORKER2_URL = process.env.WORKER2_URL || 'http://localhost:5002';
-const WORKER3_URL = process.env.WORKER3_URL || 'http://localhost:5003';
+const PORT = Number(process.env.PORT) || 5050;
+const WORKER1_URL = process.env.WORKER1_URL || 'http://localhost:5051';
+const WORKER2_URL = process.env.WORKER2_URL || 'http://localhost:5052';
+const WORKER3_URL = process.env.WORKER3_URL || 'http://localhost:5053';
 
 app.use(cors());
 app.use(express.json({ limit: '100mb' }));
@@ -110,9 +110,9 @@ app.get('/api/health', async (req, res) => {
   };
 
   const [w1, w2, w3] = await Promise.all([
-    checkWorker(WORKER1_URL, 'Worker 1: Extractor', 5001),
-    checkWorker(WORKER2_URL, 'Worker 2: Transformer', 5002),
-    checkWorker(WORKER3_URL, 'Worker 3: Packager', 5003),
+    checkWorker(WORKER1_URL, 'Worker 1: Extractor', 5051),
+    checkWorker(WORKER2_URL, 'Worker 2: Transformer', 5052),
+    checkWorker(WORKER3_URL, 'Worker 3: Packager', 5053),
   ]);
 
   const mem = process.memoryUsage();
@@ -224,9 +224,9 @@ setInterval(async () => {
     };
 
     const [w1, w2, w3] = await Promise.all([
-      check(WORKER1_URL, 'worker1', 'Worker 1: Extractor', 5001),
-      check(WORKER2_URL, 'worker2', 'Worker 2: Transformer', 5002),
-      check(WORKER3_URL, 'worker3', 'Worker 3: Packager', 5003),
+      check(WORKER1_URL, 'worker1', 'Worker 1: Extractor', 5051),
+      check(WORKER2_URL, 'worker2', 'Worker 2: Transformer', 5052),
+      check(WORKER3_URL, 'worker3', 'Worker 3: Packager', 5053),
     ]);
 
     broadcast('HEARTBEAT_BATCH', [w1, w2, w3]);

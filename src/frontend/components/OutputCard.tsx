@@ -10,7 +10,7 @@ interface OutputCardProps {
 export const OutputCard: React.FC<OutputCardProps> = ({ result, onClose }) => {
   if (!result) return null;
 
-  const downloadUrl = `http://localhost:5000${result.downloadUrl}`;
+  const downloadUrl = `http://localhost:5050${result.downloadUrl}`;
 
   return (
     <div className="w-full bg-gradient-to-r from-emerald-950/40 via-cardbg to-blue-950/40 border border-emerald-500/50 rounded-xl p-5 shadow-[0_0_25px_rgba(34,197,94,0.15)] flex flex-wrap items-center justify-between gap-6 transition-all duration-300">

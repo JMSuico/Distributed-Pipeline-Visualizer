@@ -17,9 +17,9 @@ export class PipelineRunner {
 
   constructor(notifier: PipelineEventNotifier, config?: { w1?: string; w2?: string; w3?: string }) {
     this.notifier = notifier;
-    this.worker1Url = config?.w1 || process.env.WORKER1_URL || 'http://localhost:5001';
-    this.worker2Url = config?.w2 || process.env.WORKER2_URL || 'http://localhost:5002';
-    this.worker3Url = config?.w3 || process.env.WORKER3_URL || 'http://localhost:5003';
+    this.worker1Url = config?.w1 || process.env.WORKER1_URL || 'http://localhost:5051';
+    this.worker2Url = config?.w2 || process.env.WORKER2_URL || 'http://localhost:5052';
+    this.worker3Url = config?.w3 || process.env.WORKER3_URL || 'http://localhost:5053';
   }
 
   async runPipeline(params: {
