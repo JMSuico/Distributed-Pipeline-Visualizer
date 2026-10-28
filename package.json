@@ -14,9 +14,43 @@
     "start:worker2": "tsx src/backend/workers/worker2-transform.ts",
     "start:worker3": "tsx src/backend/workers/worker3-package.ts",
     "start:backend": "concurrently -n \"ORCH,W1,W2,W3\" -c \"cyan,blue,magenta,yellow\" \"npm run start:orchestrator\" \"npm run start:worker1\" \"npm run start:worker2\" \"npm run start:worker3\"",
-    "build:electron": "tsc -p tsconfig.electron.json && node -e \"import('node:fs').then(fs => fs.writeFileSync('dist-electron/package.json', JSON.stringify({type:'commonjs'})))\"",
+    "build:backend": "npx esbuild src/backend/orchestrator/server.ts --bundle --platform=node --target=node20 --outfile=dist-backend/orchestrator.cjs && npx esbuild src/backend/workers/worker1-extract.ts --bundle --platform=node --target=node20 --outfile=dist-backend/worker1.cjs && npx esbuild src/backend/workers/worker2-transform.ts --bundle --platform=node --target=node20 --outfile=dist-backend/worker2.cjs && npx esbuild src/backend/workers/worker3-package.ts --bundle --platform=node --target=node20 --outfile=dist-backend/worker3.cjs",
+    "build:electron": "npm run build:backend && tsc -p tsconfig.electron.json && node -e \"import('node:fs').then(fs => fs.writeFileSync('dist-electron/package.json', JSON.stringify({type:'commonjs'})))\"",
     "electron:dev": "concurrently -k \"npm run dev\" \"wait-on tcp:5173 && electron .\"",
+    "dist:dir": "npm run build && npm run build:electron && electron-builder --win --dir",
+    "dist:portable": "npm run build && npm run build:electron && electron-builder --win portable",
+    "dist:installer": "npm run build && npm run build:electron && electron-builder --win nsis",
+    "dist": "npm run dist:installer",
     "start": "npm run start:backend"
+  },
+  "build": {
+    "appId": "com.distributivesystem.pipelinevisualizer",
+    "productName": "Distributed Pipeline Visualizer",
+    "asar": true,
+    "asarUnpack": [
+      "dist-backend/**/*"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "dist-backend/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
   },
   "dependencies": {
     "adm-zip": "^0.5.16",
@@ -43,6 +77,7 @@
     "autoprefixer": "^10.4.20",
     "concurrently": "^9.1.0",
     "electron": "^33.2.1",
+    "electron-builder": "^26.18.0",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.16",
     "tsx": "^4.19.2",

@@ -1,22 +1,54 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'node:path';
+import fs from 'node:fs';
 import { spawn, ChildProcess } from 'node:child_process';
 
 let mainWindow: BrowserWindow | null = null;
 const workerProcesses: ChildProcess[] = [];
 
 function spawnWorker(name: string, scriptRelativePath: string, port: number) {
-  const isDev = process.env.NODE_ENV !== 'production';
   const projectRoot = app.getAppPath();
-  const scriptPath = path.join(projectRoot, scriptRelativePath);
+  const baseName = path.basename(scriptRelativePath, path.extname(scriptRelativePath));
+  let bundledName = `${baseName}.cjs`;
+  if (baseName.includes('worker1')) bundledName = 'worker1.cjs';
+  else if (baseName.includes('worker2')) bundledName = 'worker2.cjs';
+  else if (baseName.includes('worker3')) bundledName = 'worker3.cjs';
+  else if (baseName === 'server') bundledName = 'orchestrator.cjs';
 
-  const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-  const child = spawn(npxCmd, ['tsx', scriptPath], {
-    cwd: projectRoot,
-    env: { ...process.env, PORT: String(port) },
-    stdio: 'pipe',
-    shell: true,
-  });
+  const bundledCandidates = [
+    path.join(projectRoot, 'dist-backend', bundledName),
+    path.join(__dirname, '..', 'dist-backend', bundledName),
+    path.join(process.resourcesPath || '', 'app.asar.unpacked', 'dist-backend', bundledName),
+    path.join(process.resourcesPath || '', 'dist-backend', bundledName),
+  ];
+
+  let resolvedBundledPath: string | null = null;
+  for (const candidate of bundledCandidates) {
+    if (fs.existsSync(candidate)) {
+      resolvedBundledPath = candidate;
+      break;
+    }
+  }
+
+  let child: ChildProcess;
+  if (resolvedBundledPath) {
+    console.log(`[${name}] Spawning via internal Electron Node: ${resolvedBundledPath}`);
+    child = spawn(process.execPath, [resolvedBundledPath], {
+      cwd: projectRoot,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', PORT: String(port) },
+      stdio: 'pipe',
+    });
+  } else {
+    console.log(`[${name}] Spawning via tsx development mode`);
+    const scriptPath = path.join(projectRoot, scriptRelativePath);
+    const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+    child = spawn(npxCmd, ['tsx', scriptPath], {
+      cwd: projectRoot,
+      env: { ...process.env, PORT: String(port) },
+      stdio: 'pipe',
+      shell: true,
+    });
+  }
 
   child.stdout?.on('data', (d) => {
     console.log(`[${name}] ${d.toString().trim()}`);

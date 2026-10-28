@@ -1,6 +1,8 @@
 node_modules
 dist
 dist-electron
+dist-backend
+release
 temp
 *.log
 .DS_Store
