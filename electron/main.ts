@@ -6,8 +6,24 @@ import { spawn, ChildProcess } from 'node:child_process';
 let mainWindow: BrowserWindow | null = null;
 const workerProcesses: ChildProcess[] = [];
 
+process.on('uncaughtException', (err) => {
+  console.error('[Electron Main Process Uncaught Exception]:', err);
+});
+
 function spawnWorker(name: string, scriptRelativePath: string, port: number) {
-  const projectRoot = app.getAppPath();
+  const isPackaged = app.isPackaged;
+  const workingDir = isPackaged
+    ? path.join(app.getPath('userData'), 'cluster-workspace')
+    : app.getAppPath();
+
+  if (isPackaged) {
+    try {
+      fs.mkdirSync(workingDir, { recursive: true });
+    } catch (e) {
+      console.error('Failed to create cluster workspace:', e);
+    }
+  }
+
   const baseName = path.basename(scriptRelativePath, path.extname(scriptRelativePath));
   let bundledName = `${baseName}.cjs`;
   if (baseName.includes('worker1')) bundledName = 'worker1.cjs';
@@ -15,12 +31,19 @@ function spawnWorker(name: string, scriptRelativePath: string, port: number) {
   else if (baseName.includes('worker3')) bundledName = 'worker3.cjs';
   else if (baseName === 'server') bundledName = 'orchestrator.cjs';
 
-  const bundledCandidates = [
-    path.join(projectRoot, 'dist-backend', bundledName),
-    path.join(__dirname, '..', 'dist-backend', bundledName),
-    path.join(process.resourcesPath || '', 'app.asar.unpacked', 'dist-backend', bundledName),
-    path.join(process.resourcesPath || '', 'dist-backend', bundledName),
-  ];
+  const asarUnpackedAppPath = app.getAppPath().replace(/\.asar([\\/]|$)/, '.asar.unpacked$1');
+  const bundledCandidates = isPackaged
+    ? [
+        path.join(process.resourcesPath || '', 'app.asar.unpacked', 'dist-backend', bundledName),
+        path.join(asarUnpackedAppPath, 'dist-backend', bundledName),
+        path.join(path.dirname(process.execPath), 'resources', 'app.asar.unpacked', 'dist-backend', bundledName),
+        path.join(process.resourcesPath || '', 'dist-backend', bundledName),
+        path.join(path.dirname(process.execPath), 'dist-backend', bundledName),
+      ]
+    : [
+        path.join(app.getAppPath(), 'dist-backend', bundledName),
+        path.join(__dirname, '..', 'dist-backend', bundledName),
+      ];
 
   let resolvedBundledPath: string | null = null;
   for (const candidate of bundledCandidates) {
@@ -34,16 +57,17 @@ function spawnWorker(name: string, scriptRelativePath: string, port: number) {
   if (resolvedBundledPath) {
     console.log(`[${name}] Spawning via internal Electron Node: ${resolvedBundledPath}`);
     child = spawn(process.execPath, [resolvedBundledPath], {
-      cwd: projectRoot,
+      cwd: workingDir,
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', PORT: String(port) },
       stdio: 'pipe',
+      windowsHide: true,
     });
   } else {
     console.log(`[${name}] Spawning via tsx development mode`);
-    const scriptPath = path.join(projectRoot, scriptRelativePath);
+    const scriptPath = path.join(app.getAppPath(), scriptRelativePath);
     const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
     child = spawn(npxCmd, ['tsx', scriptPath], {
-      cwd: projectRoot,
+      cwd: workingDir,
       env: { ...process.env, PORT: String(port) },
       stdio: 'pipe',
       shell: true,
@@ -62,6 +86,10 @@ function spawnWorker(name: string, scriptRelativePath: string, port: number) {
     console.log(`[${name}] Exited with code ${code}`);
   });
 
+  child.on('error', (err) => {
+    console.error(`[${name}:error] Failed to spawn process:`, err);
+  });
+
   workerProcesses.push(child);
 }
 
@@ -77,10 +105,12 @@ function stopBackendCluster() {
   console.log('[Electron Supervisor] Terminating child worker processes...');
   for (const child of workerProcesses) {
     try {
-      if (process.platform === 'win32') {
-        spawn('taskkill', ['/pid', String(child.pid), '/f', '/t']);
-      } else {
-        child.kill('SIGTERM');
+      if (child && child.pid) {
+        if (process.platform === 'win32') {
+          spawn('taskkill', ['/pid', String(child.pid), '/f', '/t']);
+        } else {
+          child.kill('SIGTERM');
+        }
       }
     } catch (e) {
       console.error('Failed to kill child process:', e);
