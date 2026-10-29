@@ -13,23 +13,39 @@ export const App: React.FC = () => {
   const [nodeStates, setNodeStates] = useState<{
     upload: NodeStatus;
     worker1: NodeStatus;
+    worker1a: NodeStatus;
+    worker1b: NodeStatus;
     worker2: NodeStatus;
+    worker2a: NodeStatus;
+    worker2b: NodeStatus;
+    worker2c: NodeStatus;
     worker3: NodeStatus;
     output: NodeStatus;
   }>({
     upload: 'idle',
     worker1: 'idle',
+    worker1a: 'idle',
+    worker1b: 'idle',
     worker2: 'idle',
+    worker2a: 'idle',
+    worker2b: 'idle',
+    worker2c: 'idle',
     worker3: 'idle',
     output: 'idle',
   });
 
-  const [connectorStates, setConnectorStates] = useState<{
-    'connector-upload-w1': ConnectorState;
-    'connector-w1-w2': ConnectorState;
-    'connector-w2-w3': ConnectorState;
-    'connector-w3-output': ConnectorState;
-  }>({
+  const [connectorStates, setConnectorStates] = useState<Record<string, ConnectorState>>({
+    'connector-upload-l1a': 'idle',
+    'connector-upload-l1b': 'idle',
+    'connector-l1a-l2a': 'idle',
+    'connector-l1a-l2b': 'idle',
+    'connector-l1a-l2c': 'idle',
+    'connector-l1b-l2a': 'idle',
+    'connector-l1b-l2b': 'idle',
+    'connector-l1b-l2c': 'idle',
+    'connector-l2a-output': 'idle',
+    'connector-l2b-output': 'idle',
+    'connector-l2c-output': 'idle',
     'connector-upload-w1': 'idle',
     'connector-w1-w2': 'idle',
     'connector-w2-w3': 'idle',
@@ -114,18 +130,41 @@ export const App: React.FC = () => {
     switch (msg.type) {
       case 'NODE_STATUS_CHANGE': {
         const { nodeId, status } = msg.data;
-        setNodeStates((prev) => ({
-          ...prev,
-          [nodeId]: status,
-        }));
+        setNodeStates((prev) => {
+          const next = { ...prev, [nodeId]: status };
+          if (nodeId === 'worker1') {
+            next.worker1a = status;
+            next.worker1b = status;
+          } else if (nodeId === 'worker2') {
+            next.worker2a = status;
+            next.worker2b = status;
+            next.worker2c = status;
+          }
+          return next;
+        });
         break;
       }
       case 'CONNECTOR_STATUS_CHANGE': {
         const { connectorId, state } = msg.data;
-        setConnectorStates((prev) => ({
-          ...prev,
-          [connectorId]: state,
-        }));
+        setConnectorStates((prev) => {
+          const next: Record<string, ConnectorState> = { ...prev, [connectorId]: state };
+          if (connectorId === 'connector-upload-w1') {
+            next['connector-upload-l1a'] = state;
+            next['connector-upload-l1b'] = state;
+          } else if (connectorId === 'connector-w1-w2') {
+            next['connector-l1a-l2a'] = state;
+            next['connector-l1a-l2b'] = state;
+            next['connector-l1a-l2c'] = state;
+            next['connector-l1b-l2a'] = state;
+            next['connector-l1b-l2b'] = state;
+            next['connector-l1b-l2c'] = state;
+          } else if (connectorId === 'connector-w2-w3' || connectorId === 'connector-w3-output') {
+            next['connector-l2a-output'] = state;
+            next['connector-l2b-output'] = state;
+            next['connector-l2c-output'] = state;
+          }
+          return next;
+        });
         break;
       }
       case 'CONSOLE_LOG': {
@@ -159,11 +198,27 @@ export const App: React.FC = () => {
     setNodeStates({
       upload: 'idle',
       worker1: 'idle',
+      worker1a: 'idle',
+      worker1b: 'idle',
       worker2: 'idle',
+      worker2a: 'idle',
+      worker2b: 'idle',
+      worker2c: 'idle',
       worker3: 'idle',
       output: 'idle',
     });
     setConnectorStates({
+      'connector-upload-l1a': 'idle',
+      'connector-upload-l1b': 'idle',
+      'connector-l1a-l2a': 'idle',
+      'connector-l1a-l2b': 'idle',
+      'connector-l1a-l2c': 'idle',
+      'connector-l1b-l2a': 'idle',
+      'connector-l1b-l2b': 'idle',
+      'connector-l1b-l2c': 'idle',
+      'connector-l2a-output': 'idle',
+      'connector-l2b-output': 'idle',
+      'connector-l2c-output': 'idle',
       'connector-upload-w1': 'idle',
       'connector-w1-w2': 'idle',
       'connector-w2-w3': 'idle',
