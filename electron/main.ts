@@ -124,7 +124,7 @@ function createWindow() {
     height: 880,
     minWidth: 1100,
     minHeight: 700,
-    backgroundColor: '#0B0F19',
+    backgroundColor: '#EEF2F7',
     title: 'Distributed Pipeline Visualizer (PD-101)',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

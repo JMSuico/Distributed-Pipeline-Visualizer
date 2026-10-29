@@ -1,0 +1,1627 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Distributed Pipeline Visualizer - PD-101</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&amp;family=Geist+Mono:wght@400;500;600;700&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            canvas: "#0B0F19",
+            canvasBg: "#090D16",
+            topbar: "#F4F7FB",
+            panel: "#0D1424",
+            card: "#111827",
+            terminal: "#090D16",
+            elevated: "#131C2E",
+            borderMuted: "#1E293B",
+            passing: "#6366F1",
+            processing: "#22C55E",
+            fault: "#EF4444",
+            idle: "#475569",
+            bentoLime: "#E8FF1F",
+            bentoDark: "#000000",
+            bentoSurface: "#080808",
+            bentoCard: "#0d0d0e"
+          },
+          fontFamily: {
+            sans: ["Inter", "sans-serif"],
+            mono: ["JetBrains Mono", "monospace"],
+            display: ["Space Grotesk", "sans-serif"],
+            geist: ["Geist", "sans-serif"],
+            geistmono: ["Geist Mono", "monospace"]
+          }
+        }
+      }
+    };
+  </script>
+<style>
+    @layer base {
+      html, body {
+        margin: 0;
+        padding: 0;
+        background-color: #EEF2F7;
+      }
+      body {
+        overscroll-behavior: none;
+      }
+    }
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #E2E8F0;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #94A3B8;
+      border-radius: 4px;
+    }
+    .dark-scroll::-webkit-scrollbar-track {
+      background: #090D16;
+    }
+    .dark-scroll::-webkit-scrollbar-thumb {
+      background: #1E293B;
+      border-radius: 4px;
+    }
+    .modal-scroll::-webkit-scrollbar-track {
+      background: #000000;
+    }
+    .modal-scroll::-webkit-scrollbar-thumb {
+      background: #27272a;
+      border-radius: 4px;
+    }
+    @keyframes pulse-subtle {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    .status-pulse {
+      animation: pulse-subtle 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+    @keyframes glow-particle {
+      0%, 100% { filter: drop-shadow(0 0 5px #818cf8) drop-shadow(0 0 9px #c084fc); }
+      50% { filter: drop-shadow(0 0 10px #38bdf8) drop-shadow(0 0 16px #a855f7); }
+    }
+    .transit-packet {
+      animation: glow-particle 1.6s ease-in-out infinite;
+    }
+    .bento-glow {
+      box-shadow: 0 0 50px -12px rgba(232, 255, 31, 0.12), 0 25px 50px -12px rgba(0, 0, 0, 0.95);
+    }
+    .bento-border {
+      box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+    }
+    .cursor-grab-active:active {
+      cursor: grabbing !important;
+    }
+    /* Infinite Canvas Pattern (graph dot matrix) */
+    .infinite-canvas-grid {
+      background-color: #0A0E17;
+      background-image: 
+        radial-gradient(circle at 1px 1px, rgba(148, 163, 184, 0.18) 1.2px, transparent 1.2px),
+        linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+      background-size: 24px 24px, 120px 120px, 120px 120px;
+    }
+  </style>
+</head>
+<body class="bg-[#EEF2F7] text-slate-800 font-sans antialiased text-sm min-h-screen selection:bg-indigo-500/20 selection:text-indigo-950 relative">
+<!-- TOP STATUS HEADER (Refined Pale Gray Header) -->
+<header class="w-full bg-[#F4F7FB] border-b border-[#CBD5E1] sticky top-0 z-40 px-4 lg:px-8 py-3 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-colors">
+<div class="max-w-[1440px] mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3">
+<!-- Left: Identity -->
+<div class="flex items-center gap-3.5">
+<div class="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-500/10 via-indigo-500/15 to-purple-500/15 border border-indigo-200/90 flex items-center justify-center text-indigo-600 shadow-sm shrink-0">
+<svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M13 10V3L4 14h7v7l9-11h-7z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</div>
+<div>
+<div class="flex items-center gap-2">
+<h1 class="font-display font-bold text-base text-slate-900 tracking-tight">Distributed Pipeline Visualizer</h1>
+<span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-gradient-to-r from-blue-50 to-purple-50 text-indigo-700 border border-indigo-200/80 uppercase tracking-wide">
+            PD-101 Midterms to Finals
+          </span>
+</div>
+<p class="text-[11px] font-mono text-slate-500 tracking-wider uppercase mt-0.5">
+          Parallel &amp; Distributed Computing Architecture
+        </p>
+</div>
+</div>
+<!-- Right: 5 Health Indicators in clean pills -->
+<div class="flex items-center flex-wrap gap-2 text-xs font-mono">
+<div class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#E8EEF5] border border-[#CBD5E1] shadow-sm" id="pill-hub">
+<span class="w-2 h-2 rounded-full bg-emerald-500 status-pulse" id="dot-hub"></span>
+<span class="text-slate-500">HUB:</span>
+<span class="text-slate-800 font-semibold">:5050</span>
+<span class="text-[10px] text-emerald-600 font-bold ml-0.5" id="label-hub">ONLINE</span>
+</div>
+<div class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#E8EEF5] border border-[#CBD5E1] shadow-sm" id="pill-w1">
+<span class="w-2 h-2 rounded-full bg-emerald-500" id="dot-w1"></span>
+<span class="text-slate-500">W1:</span>
+<span class="text-slate-800 font-semibold">:5051</span>
+<span class="text-[10px] text-emerald-600 font-bold ml-0.5" id="label-w1">ONLINE</span>
+</div>
+<div class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#E8EEF5] border border-[#CBD5E1] shadow-sm" id="pill-w2">
+<span class="w-2 h-2 rounded-full bg-emerald-500" id="dot-w2"></span>
+<span class="text-slate-500">W2:</span>
+<span class="text-slate-800 font-semibold">:5052</span>
+<span class="text-[10px] text-emerald-600 font-bold ml-0.5" id="label-w2">ONLINE</span>
+</div>
+<div class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#E8EEF5] border border-[#CBD5E1] shadow-sm" id="pill-w3">
+<span class="w-2 h-2 rounded-full bg-emerald-500" id="dot-w3"></span>
+<span class="text-slate-500">W3:</span>
+<span class="text-slate-800 font-semibold">:5053</span>
+<span class="text-[10px] text-emerald-600 font-bold ml-0.5" id="label-w3">ONLINE</span>
+</div>
+<div class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#E2F5EA] border border-emerald-300 shadow-sm transition-colors" id="pill-cluster">
+<span class="w-2 h-2 rounded-full bg-emerald-500 status-pulse" id="dot-cluster"></span>
+<span class="text-[10px] font-bold tracking-wide text-emerald-700" id="label-cluster">CLUSTER HEALTH: HEALTHY</span>
+</div>
+</div>
+</div>
+</header>
+<!-- MAIN VIEWPORT CONTAINER -->
+<main class="max-w-[1440px] mx-auto px-4 lg:px-8 py-5 flex flex-col gap-5">
+<!-- PIPELINE CONTROL BAR (Refined Pale Gray Card Palette #F5F7FB / #EBF0F7) -->
+<section class="bg-[#F5F8FC] rounded-xl border border-[#CBD5E1] p-4 shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
+<div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+<!-- Section A: File Input Controls -->
+<div class="flex flex-wrap items-center gap-2.5">
+<input accept=".zip,.tar,.gz" class="hidden" id="file-upload-input" type="file"/>
+<button class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#EAEFF6] hover:bg-[#E1E8F2] border border-[#CBD5E1] text-xs font-semibold text-slate-800 hover:text-slate-900 transition-all shadow-sm" id="btn-upload-file" type="button">
+<span class="material-symbols-outlined text-[16px] text-indigo-600">upload_file</span>
+<span>Upload ZIP File</span>
+</button>
+<button class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F0F4FA] hover:bg-[#E5ECF6] border border-[#CBD5E1] text-xs font-medium text-slate-700 hover:text-slate-900 transition-all shadow-sm" id="btn-sample-zip" type="button">
+<span class="material-symbols-outlined text-[16px] text-slate-500">data_object</span>
+<span>Generate Sample 10MB ZIP</span>
+</button>
+<!-- Current Selected Ingestion Pill -->
+<div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#E8EEF6] border border-[#CBD5E1] font-mono text-xs text-slate-700 shadow-inner" id="file-pill">
+<span class="material-symbols-outlined text-[15px] text-indigo-600">folder_zip</span>
+<span class="text-slate-900 font-medium" id="chip-name">demo-payload-10mb.zip</span>
+<span class="text-slate-300">•</span>
+<span class="px-1.5 py-0.2 rounded bg-gradient-to-r from-blue-100 to-purple-100 text-indigo-800 border border-indigo-200/60 text-[10px] font-bold" id="chip-size">10.00 MB</span>
+</div>
+<!-- Trigger Modal from Control Bar -->
+<button class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-black border border-slate-800 text-xs font-mono font-medium text-[#E8FF1F] shadow transition-all group" id="btn-open-modal-top" type="button">
+<span class="w-2 h-2 rounded-full bg-[#E8FF1F] group-hover:scale-125 transition-transform"></span>
+<span class="text-white">Inspect Chunks / Items</span>
+<span class="text-[10px] px-1 py-0.2 rounded bg-white/20 text-[#E8FF1F] font-semibold">TABLE</span>
+</button>
+</div>
+<!-- Right Clusters: Speed, Fault, Start CTA, Reset -->
+<div class="flex flex-wrap items-center gap-3">
+<!-- Section B: Speed Slider -->
+<div class="flex items-center gap-2 bg-[#E8EEF6] px-3 py-1.5 rounded-lg border border-[#CBD5E1] shadow-inner">
+<span class="text-[10px] font-mono uppercase text-slate-500 font-semibold tracking-wider">SPEED</span>
+<input class="w-20 h-1.5 bg-[#CBD5E1] rounded-lg appearance-none cursor-pointer accent-indigo-600" id="speed-slider" max="3.0" min="0.5" step="0.5" type="range" value="1.0"/>
+<span class="font-mono text-xs font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent w-8 text-right" id="speed-label">1.0x</span>
+</div>
+<!-- Section C: Fault Injection Toggle -->
+<button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-50/90 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-semibold transition-all shadow-sm" id="btn-inject-fault" type="button">
+<span class="material-symbols-outlined text-[16px] text-rose-600" id="fault-icon">gpp_maybe</span>
+<span id="fault-text">Inject Failure / Test Red</span>
+</button>
+<!-- Section D: Primary Execution CTA (Electric Blue-to-Purple / Violet Gradient) -->
+<button class="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-500 hover:via-indigo-500 hover:to-purple-500 active:from-blue-700 active:to-purple-700 text-white font-display font-bold text-xs tracking-wider transition-all shadow-lg shadow-indigo-600/30 hover:shadow-purple-600/40" id="btn-start-pipeline" type="button">
+<span class="material-symbols-outlined text-[18px]" id="start-btn-icon">play_arrow</span>
+<span id="start-btn-text">START PIPELINE</span>
+</button>
+<!-- Section E: Reset Action -->
+<button class="inline-flex items-center justify-center p-2 rounded-lg bg-[#EAEFF6] hover:bg-[#E1E8F2] border border-[#CBD5E1] text-slate-600 hover:text-slate-900 transition-all shadow-sm" id="btn-reset" title="Reset Pipeline HUD" type="button">
+<span class="material-symbols-outlined text-[18px]">restart_alt</span>
+</button>
+</div>
+</div>
+</section>
+<!-- MAIN PIPELINE TOPOLOGY CANVAS ('INFINITE NATIVE CANVAS' WORKSPACE) -->
+<section class="rounded-xl border border-slate-800 infinite-canvas-grid p-5 shadow-2xl relative overflow-hidden ring-1 ring-slate-900/50">
+<!-- Global SVG Defs for Blue-to-Purple Gradient Active Flow Lines -->
+<svg class="absolute w-0 h-0 pointer-events-none" style="position: absolute; width: 0; height: 0; overflow: hidden;">
+<defs>
+<lineargradient id="gradient-flow-01" x1="0%" x2="100%" y1="0%" y2="0%">
+<stop offset="0%" stop-color="#3B82F6"></stop>
+<stop offset="50%" stop-color="#6366F1"></stop>
+<stop offset="100%" stop-color="#A855F7"></stop>
+</lineargradient>
+<lineargradient id="gradient-mesh-flow" x1="0%" x2="100%" y1="0%" y2="100%">
+<stop offset="0%" stop-color="#2563EB"></stop>
+<stop offset="45%" stop-color="#7C3AED"></stop>
+<stop offset="100%" stop-color="#C084FC"></stop>
+</lineargradient>
+<lineargradient id="gradient-converge-flow" x1="0%" x2="100%" y1="0%" y2="0%">
+<stop offset="0%" stop-color="#6366F1"></stop>
+<stop offset="60%" stop-color="#9333EA"></stop>
+<stop offset="100%" stop-color="#A855F7"></stop>
+</lineargradient>
+<radialgradient cx="50%" cy="50%" id="particle-radial-glow" r="50%">
+<stop offset="0%" stop-color="#E0E7FF"></stop>
+<stop offset="35%" stop-color="#818CF8"></stop>
+<stop offset="85%" stop-color="#C084FC"></stop>
+<stop offset="100%" stop-color="#9333EA"></stop>
+</radialgradient>
+</defs>
+</svg>
+<!-- Infinite Canvas Header Chrome / Workspace Toolbar -->
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6 pb-4 border-b border-slate-700/60 relative z-20">
+<div class="flex flex-wrap items-center gap-3">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-indigo-400 text-[20px]">account_tree</span>
+<h2 class="font-display font-bold text-sm tracking-wide text-white uppercase">PIPELINE TOPOLOGY</h2>
+<span class="px-2 py-0.5 rounded bg-gradient-to-r from-blue-500/20 to-purple-500/20 text-indigo-300 text-[10px] font-mono font-semibold border border-indigo-500/30">CANVAS WORKSPACE · INFINITE DAG</span>
+</div>
+<span class="hidden md:inline-block w-px h-4 bg-slate-700"></span>
+<p class="text-[11px] font-mono text-slate-400 tracking-wider uppercase">
+          4 LAYERS · 6 WORKER INSTANCES · DISTRIBUTED EXECUTION
+        </p>
+</div>
+<!-- Canvas Workspace Controls & 4-state legend -->
+<div class="flex flex-wrap items-center gap-3">
+<!-- Native Canvas HUD Tools (Zoom / Pan Indicators) -->
+<div class="hidden lg:flex items-center gap-2 bg-[#090D16]/90 px-2.5 py-1 rounded-md border border-slate-700 text-[11px] font-mono text-slate-300 shadow">
+<span class="flex items-center gap-1 text-slate-400">
+<span class="material-symbols-outlined text-[14px]">grid_4x4</span> GRID
+            </span>
+<span class="text-slate-600">|</span>
+<span class="text-emerald-400 font-semibold">100%</span>
+<span class="text-slate-600">|</span>
+<span class="text-slate-400 flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span> 2D DAG
+            </span>
+</div>
+<!-- Compact 4-state legend -->
+<div class="flex flex-wrap items-center gap-3 bg-[#090D16]/95 px-3 py-1.5 rounded-lg border border-slate-700 text-[11px] font-mono shadow-inner">
+<div class="flex items-center gap-1.5">
+<span class="w-3 h-0.5 bg-gradient-to-r from-blue-400 to-purple-500 rounded-full shadow-[0_0_8px_#818CF8]"></span>
+<span class="text-slate-200">Data Passing</span>
+</div>
+<div class="flex items-center gap-1.5">
+<span class="w-3 h-0.5 bg-idle rounded-full"></span>
+<span class="text-slate-400">Idle Connection</span>
+</div>
+<div class="flex items-center gap-1.5">
+<span class="w-2 h-2 rounded-full bg-processing shadow-[0_0_6px_#22C55E]"></span>
+<span class="text-slate-200">Layer Processing</span>
+</div>
+<div class="flex items-center gap-1.5">
+<span class="w-2 h-2 rounded-full bg-fault shadow-[0_0_6px_#EF4444]"></span>
+<span class="text-rose-400">Fault / Interrupted</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Flow Container Horizontal 4-Column Canvas with Exact Bézier Connections -->
+<div class="w-full overflow-x-auto pb-4 dark-scroll relative z-10">
+<div class="min-w-[1180px] grid grid-cols-[200px_100px_210px_130px_210px_100px_200px] items-center relative py-2">
+<!-- LAYER 0 (Source Ingestion) -->
+<div class="flex flex-col items-center">
+<div class="mb-2 font-mono text-[10px] text-indigo-300 font-bold tracking-wider uppercase flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span> LAYER 0 · SOURCE
+            </div>
+<div class="w-full bg-[#111827] rounded-xl border border-slate-700/80 p-3.5 flex flex-col justify-between transition-all duration-300 shadow-xl min-h-[170px]" id="node-l0">
+<div class="flex items-start justify-between">
+<div>
+<span class="text-[10px] font-mono text-indigo-400 font-bold uppercase tracking-wider block">SOURCE</span>
+<h3 class="font-display font-bold text-xs text-white">Client Upload Ingestion</h3>
+</div>
+<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/60 border border-slate-700 text-indigo-300 font-semibold shadow-inner">PORT 5050</span>
+</div>
+<div class="my-2.5">
+<span class="inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-black/60 border border-slate-700 text-slate-300" id="l0-status">
+<span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span> READY
+              </span>
+<p class="text-[11px] text-slate-400 mt-1.5 leading-tight">Hub multipart buffer with SHA streaming validation</p>
+</div>
+<div class="pt-2 border-t border-slate-700/70 flex items-center justify-between font-mono text-[11px]">
+<span class="text-slate-400">CHUNKS</span>
+<span class="text-slate-200 font-medium" id="l0-metric">0 / 48 (0%)</span>
+</div>
+</div>
+</div>
+<!-- CHANNEL 0 -> 1: SVG Container (2 Béziers from Source to Clones 1A & 1B) -->
+<div class="h-[340px] relative flex items-center justify-center">
+<svg class="absolute inset-0 w-full h-full pointer-events-none" fill="none" viewbox="0 0 100 340">
+<path class="transition-colors duration-300" d="M 0 170 C 50 170, 50 95, 100 95" id="path-0-1a" stroke="#475569" stroke-linecap="round" stroke-width="2"></path>
+<path class="transition-colors duration-300" d="M 0 170 C 50 170, 50 245, 100 245" id="path-0-1b" stroke="#475569" stroke-linecap="round" stroke-width="2"></path>
+<circle class="hidden transit-packet" fill="url(#particle-radial-glow)" id="pkt-0-1a" r="4">
+<animatemotion dur="0.9s" id="anim-0-1a" path="M 0 170 C 50 170, 50 95, 100 95" repeatcount="indefinite"></animatemotion>
+</circle>
+<circle class="hidden transit-packet" fill="url(#particle-radial-glow)" id="pkt-0-1b" r="4">
+<animatemotion dur="0.9s" id="anim-0-1b" path="M 0 170 C 50 170, 50 245, 100 245" repeatcount="indefinite"></animatemotion>
+</circle>
+</svg>
+<span class="relative z-10 px-2 py-0.5 rounded-full bg-[#0D1424]/95 border border-slate-700 text-[9px] font-mono text-slate-300 uppercase tracking-wider shadow">
+            PASS TO L1
+          </span>
+</div>
+<!-- LAYER 1 (Extraction Workers: Exactly 2 distinct nodes stacked) -->
+<div class="flex flex-col items-center">
+<div class="mb-2 font-mono text-[10px] text-indigo-300 font-bold tracking-wider uppercase flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span> LAYER 1 · EXTRACTION
+            </div>
+<div class="w-full flex flex-col gap-4">
+<!-- Extraction Clone 1A -->
+<div class="w-full bg-[#111827] rounded-xl border border-slate-700/80 p-3 flex flex-col justify-between transition-all duration-300 shadow-xl h-[135px]" id="node-l1a">
+<div class="flex items-start justify-between">
+<div>
+<span class="text-[9px] font-mono text-indigo-400 font-bold uppercase tracking-wider block">L1 · WORKER 1</span>
+<h3 class="font-display font-bold text-xs text-white">Extraction Clone 1A</h3>
+</div>
+<span class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-black/60 border border-slate-700 text-indigo-300 font-semibold shadow-inner">PORT 5051</span>
+</div>
+<div>
+<span class="inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-black/60 border border-slate-700 text-slate-300" id="l1a-status">
+<span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span> IDLE
+                </span>
+<p class="text-[10px] text-slate-400 mt-1">Partition A: SHA-256 Audit (00..23)</p>
+</div>
+<div class="pt-1.5 border-t border-slate-700/70 flex items-center justify-between font-mono text-[10px]">
+<span class="text-slate-400">HASH AUDIT</span>
+<span class="text-slate-200 font-medium" id="l1a-metric">0 verified</span>
+</div>
+</div>
+<!-- Extraction Clone 1B -->
+<div class="w-full bg-[#111827] rounded-xl border border-slate-700/80 p-3 flex flex-col justify-between transition-all duration-300 shadow-xl h-[135px]" id="node-l1b">
+<div class="flex items-start justify-between">
+<div>
+<span class="text-[9px] font-mono text-indigo-400 font-bold uppercase tracking-wider block">L1 · WORKER 1</span>
+<h3 class="font-display font-bold text-xs text-white">Extraction Clone 1B</h3>
+</div>
+<span class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-black/60 border border-slate-700 text-indigo-300 font-semibold shadow-inner">PORT 5051</span>
+</div>
+<div>
+<span class="inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-black/60 border border-slate-700 text-slate-300" id="l1b-status">
+<span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span> IDLE
+                </span>
+<p class="text-[10px] text-slate-400 mt-1">Partition B: SHA-256 Audit (24..47)</p>
+</div>
+<div class="pt-1.5 border-t border-slate-700/70 flex items-center justify-between font-mono text-[10px]">
+<span class="text-slate-400">HASH AUDIT</span>
+<span class="text-slate-200 font-medium" id="l1b-metric">0 verified</span>
+</div>
+</div>
+</div>
+</div>
+<!-- CHANNEL 1 -> 2: FULL 2x3 CROSS-MESH (6 Distinct Cubic Bézier Curves) -->
+<div class="h-[340px] relative flex items-center justify-center">
+<svg class="absolute inset-0 w-full h-full pointer-events-none" fill="none" viewbox="0 0 130 340">
+<path class="transition-colors duration-300" d="M 0 95 C 65 95, 65 55, 130 55" id="mesh-1a-2a" stroke="#475569" stroke-width="1.5"></path>
+<path class="transition-colors duration-300" d="M 0 95 C 65 95, 65 170, 130 170" id="mesh-1a-2b" stroke="#475569" stroke-width="1.5"></path>
+<path class="transition-colors duration-300" d="M 0 95 C 65 95, 65 285, 130 285" id="mesh-1a-2c" stroke="#475569" stroke-width="1.5"></path>
+<path class="transition-colors duration-300" d="M 0 245 C 65 245, 65 55, 130 55" id="mesh-1b-2a" stroke="#475569" stroke-width="1.5"></path>
+<path class="transition-colors duration-300" d="M 0 245 C 65 245, 65 170, 130 170" id="mesh-1b-2b" stroke="#475569" stroke-width="1.5"></path>
+<path class="transition-colors duration-300" d="M 0 245 C 65 245, 65 285, 130 285" id="mesh-1b-2c" stroke="#475569" stroke-width="1.5"></path>
+<circle class="hidden transit-packet" fill="url(#particle-radial-glow)" id="pkt-mesh-1" r="3.5">
+<animatemotion dur="0.9s" id="anim-mesh-1" path="M 0 95 C 65 95, 65 170, 130 170" repeatcount="indefinite"></animatemotion>
+</circle>
+<circle class="hidden transit-packet" fill="url(#particle-radial-glow)" id="pkt-mesh-2" r="3.5">
+<animatemotion dur="0.9s" id="anim-mesh-2" path="M 0 245 C 65 245, 65 285, 130 285" repeatcount="indefinite"></animatemotion>
+</circle>
+</svg>
+<span class="relative z-10 px-2 py-0.5 rounded-full bg-[#0D1424]/95 border border-slate-700 text-[9px] font-mono text-slate-300 uppercase tracking-wider shadow">
+            CROSS-MESH (2×3)
+          </span>
+</div>
+<!-- LAYER 2 (Analytics Workers: Exactly 3 distinct node cards stacked) -->
+<div class="flex flex-col items-center">
+<div class="mb-2 font-mono text-[10px] text-indigo-300 font-bold tracking-wider uppercase flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span> LAYER 2 · ANALYTICS
+            </div>
+<div class="w-full flex flex-col gap-2.5">
+<!-- Analytics Clone 2A -->
+<div class="w-full bg-[#111827] rounded-xl border border-slate-700/80 p-2.5 flex flex-col justify-between transition-all duration-300 shadow-xl h-[95px]" id="node-l2a">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-slate-500" id="dot-l2a"></span>
+<h3 class="font-display font-bold text-xs text-white">Analytics Clone 2A</h3>
+</div>
+<span class="text-[9px] font-mono text-slate-400">W2 :5052</span>
+</div>
+<div class="flex items-center justify-between text-[10px]">
+<span class="text-slate-400">Media &amp; Binary Indexing</span>
+<span class="font-mono text-slate-300 font-semibold" id="l2a-status">IDLE</span>
+</div>
+<div class="pt-1 border-t border-slate-700/70 flex items-center justify-between font-mono text-[10px]">
+<span class="text-slate-400">ITEMS</span>
+<span class="text-slate-200 font-medium" id="l2a-metric">0 items</span>
+</div>
+</div>
+<!-- Analytics Clone 2B (Merkle Tree Root Engine - Fault Target) -->
+<div class="w-full bg-[#111827] rounded-xl border border-slate-700/80 p-2.5 flex flex-col justify-between transition-all duration-300 shadow-xl h-[95px]" id="node-l2b">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-slate-500" id="dot-l2b"></span>
+<h3 class="font-display font-bold text-xs text-white">Analytics Clone 2B</h3>
+</div>
+<span class="text-[9px] font-mono text-slate-400" id="l2b-port-badge">W2 :5052</span>
+</div>
+<div class="flex items-center justify-between text-[10px]">
+<span class="text-slate-400">Merkle Tree Root Engine</span>
+<span class="font-mono text-slate-300 font-semibold" id="l2b-status">IDLE</span>
+</div>
+<div class="pt-1 border-t border-slate-700/70 flex items-center justify-between font-mono text-[10px]">
+<span class="text-slate-400">HASHES</span>
+<span class="text-slate-200 font-medium" id="l2b-metric">0 hashes</span>
+</div>
+</div>
+<!-- Analytics Clone 2C -->
+<div class="w-full bg-[#111827] rounded-xl border border-slate-700/80 p-2.5 flex flex-col justify-between transition-all duration-300 shadow-xl h-[95px]" id="node-l2c">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-slate-500" id="dot-l2c"></span>
+<h3 class="font-display font-bold text-xs text-white">Analytics Clone 2C</h3>
+</div>
+<span class="text-[9px] font-mono text-slate-400">W2 :5052</span>
+</div>
+<div class="flex items-center justify-between text-[10px]">
+<span class="text-slate-400">Data Ledgers &amp; CSV Digest</span>
+<span class="font-mono text-slate-300 font-semibold" id="l2c-status">IDLE</span>
+</div>
+<div class="pt-1 border-t border-slate-700/70 flex items-center justify-between font-mono text-[10px]">
+<span class="text-slate-400">BLOCKS</span>
+<span class="text-slate-200 font-medium" id="l2c-metric">0 blocks</span>
+</div>
+</div>
+</div>
+</div>
+<!-- CHANNEL 2 -> 3: 3-to-1 CONVERGENCE (3 Béziers from 2A, 2B, 2C into Layer 3) -->
+<div class="h-[340px] relative flex items-center justify-center">
+<svg class="absolute inset-0 w-full h-full pointer-events-none" fill="none" viewbox="0 0 100 340">
+<path class="transition-colors duration-300" d="M 0 55 C 50 55, 50 170, 100 170" id="path-2a-3" stroke="#475569" stroke-linecap="round" stroke-width="2"></path>
+<path class="transition-colors duration-300" d="M 0 170 C 50 170, 50 170, 100 170" id="path-2b-3" stroke="#475569" stroke-linecap="round" stroke-width="2"></path>
+<path class="transition-colors duration-300" d="M 0 285 C 50 285, 50 170, 100 170" id="path-2c-3" stroke="#475569" stroke-linecap="round" stroke-width="2"></path>
+<circle class="hidden transit-packet" fill="url(#particle-radial-glow)" id="pkt-converge" r="4">
+<animatemotion dur="0.9s" id="anim-converge" path="M 0 170 C 50 170, 50 170, 100 170" repeatcount="indefinite"></animatemotion>
+</circle>
+</svg>
+<span class="relative z-10 px-2 py-0.5 rounded-full bg-[#0D1424]/95 border border-slate-700 text-[9px] font-mono text-slate-300 uppercase tracking-wider shadow text-center">
+            CONVERGE TO L3
+          </span>
+</div>
+<!-- LAYER 3 (Output Deliverable) -->
+<div class="flex flex-col items-center">
+<div class="mb-2 font-mono text-[10px] text-emerald-400 font-bold tracking-wider uppercase flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> LAYER 3 · OUTPUT
+            </div>
+<div class="w-full bg-[#111827] rounded-xl border border-slate-700/80 p-3.5 flex flex-col justify-between transition-all duration-300 shadow-xl min-h-[170px]" id="node-l3">
+<div class="flex items-start justify-between">
+<div>
+<span class="text-[10px] font-mono text-emerald-400 font-bold uppercase tracking-wider block">DELIVERABLE</span>
+<h3 class="font-display font-bold text-xs text-white">Verified Distributed Package</h3>
+</div>
+<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/60 border border-slate-700 text-emerald-400 font-semibold shadow-inner">PORT 5053</span>
+</div>
+<div class="my-2.5">
+<span class="inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-black/60 border border-slate-700 text-slate-300" id="l3-status">
+<span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span> WAITING
+              </span>
+<p class="text-[11px] text-slate-400 mt-1.5 leading-tight">Cryptographic compilation, ZIP sealing, and client delivery</p>
+</div>
+<div class="pt-2 border-t border-slate-700/70 flex items-center justify-between font-mono text-[11px]">
+<span class="text-slate-400">SEALED STATE</span>
+<span class="text-slate-200 font-medium" id="l3-metric">0 / 1 Sealed</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- EXECUTION RESULTS BANNER (Refined Pale Gray Surface #F5F8FC with Subtle Gradient Depth) -->
+<section class="rounded-xl border border-[#CBD5E1] bg-gradient-to-b from-[#F7FAFD] to-[#EFF3F9] p-4 transition-all duration-300 shadow-[0_2px_8px_rgba(15,23,42,0.04)]" id="results-banner">
+<div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+<!-- Status & Header -->
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-lg bg-emerald-100/70 border border-emerald-300 flex items-center justify-center text-emerald-700 shrink-0" id="banner-icon-box">
+<span class="material-symbols-outlined text-[22px]" id="banner-icon">hourglass_empty</span>
+</div>
+<div>
+<div class="flex items-center gap-2">
+<h3 class="font-display font-bold text-xs uppercase tracking-wider text-slate-900">PIPELINE EXECUTION RESULT</h3>
+<span class="text-[10px] font-mono px-2 py-0.5 rounded bg-[#E4EBF5] border border-[#CBD5E1] text-slate-700 font-bold" id="banner-status-pill">
+              AWAITING EXECUTION
+            </span>
+</div>
+<p class="text-xs text-slate-600 mt-0.5" id="banner-desc">
+            Run pipeline to begin distributed processing across workers :5050 - :5053.
+          </p>
+</div>
+</div>
+<!-- 5 Compact Metric Groups & Buttons -->
+<div class="flex flex-wrap items-center gap-2 lg:gap-3 font-mono text-xs">
+<div class="bg-[#EBF0F7] px-3 py-1.5 rounded-lg border border-[#CBD5E1] shadow-sm">
+<span class="text-[10px] text-slate-500 uppercase block font-semibold tracking-wider">Orig Size</span>
+<span class="font-bold text-slate-800" id="res-orig-size">10.00 MB</span>
+</div>
+<div class="bg-[#EBF0F7] px-3 py-1.5 rounded-lg border border-[#CBD5E1] shadow-sm">
+<span class="text-[10px] text-slate-500 uppercase block font-semibold tracking-wider">Bundle Size</span>
+<span class="font-bold text-emerald-700" id="res-bundle-size">6.42 MB <span class="text-[10px] text-emerald-800">(-35.8%)</span></span>
+</div>
+<div class="bg-[#EBF0F7] px-3 py-1.5 rounded-lg border border-[#CBD5E1] shadow-sm">
+<span class="text-[10px] text-slate-500 uppercase block font-semibold tracking-wider">Entities</span>
+<span class="font-bold text-slate-800" id="res-entities">1,284</span>
+</div>
+<div class="bg-[#EBF0F7] px-3 py-1.5 rounded-lg border border-[#CBD5E1] shadow-sm">
+<span class="text-[10px] text-slate-500 uppercase block font-semibold tracking-wider">Execution</span>
+<span class="font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent" id="res-exec-time">4.12 s</span>
+</div>
+<div class="bg-[#EBF0F7] px-3 py-1.5 rounded-lg border border-[#CBD5E1] shadow-sm">
+<span class="text-[10px] text-slate-500 uppercase block font-semibold tracking-wider">Outcome</span>
+<span class="font-bold text-slate-500" id="res-outcome">PENDING</span>
+</div>
+<!-- Trigger Modal from Banner -->
+<button class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 hover:bg-black border border-slate-800 text-[#E8FF1F] hover:border-[#E8FF1F]/50 font-medium text-xs transition-all shadow" id="btn-open-modal-banner" type="button">
+<span class="material-symbols-outlined text-[16px]">table_rows</span>
+<span class="font-geist">Inspect Table</span>
+</button>
+<!-- Download Action -->
+<button class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#E2E8F0] border border-[#CBD5E1] text-slate-400 cursor-not-allowed font-medium text-xs transition-all shadow-sm" disabled="" id="btn-download" type="button">
+<span class="material-symbols-outlined text-[16px]">download</span>
+<span>Download Processed ZIP</span>
+</button>
+</div>
+</div>
+</section>
+<!-- BOTTOM SPLIT SECTION (2:1 Ratio) -->
+<section class="grid grid-cols-1 lg:grid-cols-3 gap-5 mb-4">
+<!-- Left (2/3 width) - Telemetry Console (Modern High-Contrast Dark-Lens inside Light Dashboard) -->
+<div class="lg:col-span-2 bg-[#090D16] rounded-xl border border-slate-800 p-4 shadow-xl flex flex-col justify-between h-[380px] ring-1 ring-slate-900/40">
+<!-- Terminal Top Bar -->
+<div class="flex items-center justify-between pb-3 border-b border-slate-800">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px] text-indigo-400">terminal</span>
+<h3 class="font-display font-bold text-xs uppercase tracking-wider text-white">TELEMETRY CONSOLE</h3>
+<div class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-mono">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 status-pulse"></span>
+            STREAM ACTIVE
+          </div>
+<span class="text-[10px] font-mono text-slate-400 px-1.5 py-0.5 rounded bg-slate-800/80 border border-slate-700" id="telemetry-count">
+            3 EVENTS
+          </span>
+</div>
+<!-- Filter Pills & Clear Action -->
+<div class="flex items-center gap-1 font-mono text-[10px]">
+<button class="filter-btn px-2 py-0.5 rounded bg-gradient-to-r from-blue-500/25 to-purple-500/25 text-indigo-200 font-semibold border border-indigo-400/40" data-filter="ALL">ALL</button>
+<button class="filter-btn px-2 py-0.5 rounded text-slate-400 hover:text-white hover:bg-slate-800" data-filter="ORCH">ORCH</button>
+<button class="filter-btn px-2 py-0.5 rounded text-slate-400 hover:text-white hover:bg-slate-800" data-filter="WORKER_1">W1</button>
+<button class="filter-btn px-2 py-0.5 rounded text-slate-400 hover:text-white hover:bg-slate-800" data-filter="WORKER_2">W2</button>
+<button class="filter-btn px-2 py-0.5 rounded text-slate-400 hover:text-white hover:bg-slate-800" data-filter="WORKER_3">W3</button>
+<button class="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition-colors" id="btn-clear-terminal">
+<span class="material-symbols-outlined text-[12px]">delete_sweep</span>
+            CLEAR
+          </button>
+</div>
+</div>
+<!-- Terminal Stream Feed -->
+<div class="flex-1 overflow-y-auto font-mono text-xs flex flex-col gap-1.5 py-2.5 pr-2 dark-scroll" id="terminal-feed">
+<div class="flex items-start gap-2 leading-relaxed text-slate-400" data-origin="SYSTEM">
+<span class="text-slate-600 select-none">00:00:01.002</span>
+<span class="px-1.5 py-0.2 rounded bg-slate-800 text-slate-300 font-semibold text-[10px]">SYSTEM</span>
+<span class="text-[10px] px-1 rounded bg-slate-800 text-slate-400">INFO</span>
+<span class="text-slate-300">IPC sockets bound to loopback interfaces :5050-:5053. Mesh ready.</span>
+</div>
+<div class="flex items-start gap-2 leading-relaxed text-slate-400" data-origin="ORCH">
+<span class="text-slate-600 select-none">00:00:01.420</span>
+<span class="px-1.5 py-0.2 rounded bg-gradient-to-r from-blue-950/70 to-indigo-950/70 text-indigo-300 border border-indigo-500/30 font-semibold text-[10px]">ORCHESTRATOR</span>
+<span class="text-[10px] px-1 rounded bg-emerald-900/40 text-emerald-400">INFO</span>
+<span class="text-slate-300">Staged ingestion artifact: demo-payload-10mb.zip (10,485,760 bytes).</span>
+</div>
+<div class="flex items-start gap-2 leading-relaxed text-slate-400" data-origin="WORKER_1">
+<span class="text-slate-600 select-none">00:00:01.890</span>
+<span class="px-1.5 py-0.2 rounded bg-indigo-900/40 text-indigo-300 border border-indigo-500/30 font-semibold text-[10px]">WORKER_1</span>
+<span class="text-[10px] px-1 rounded bg-slate-800 text-slate-400">INFO</span>
+<span class="text-slate-300">Extraction workers initialized on thread pool PID 98204. Ready for chunks.</span>
+</div>
+</div>
+<!-- Terminal Autoscroll Footer -->
+<div class="pt-2 border-t border-slate-800 flex items-center justify-between text-[10px] font-mono text-slate-400">
+<div class="flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+<span>WS TELEMETRY SOCKET: 127.0.0.1:5050/stream</span>
+</div>
+<span class="text-slate-500">AUTOSCROLL: ACTIVE</span>
+</div>
+</div>
+<!-- Right (1/3 width) - Technical Defense Cheatsheet (Crisp Pale Gray Card Palette #F5F8FC) -->
+<div class="bg-[#F5F8FC] rounded-xl border border-[#CBD5E1] p-4 shadow-[0_2px_8px_rgba(15,23,42,0.04)] flex flex-col justify-between h-[380px]">
+<!-- Header -->
+<div class="pb-2.5 border-b border-[#CBD5E1] flex items-center justify-between">
+<div>
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-indigo-600 text-[18px]">verified_user</span>
+<h3 class="font-display font-bold text-xs uppercase tracking-wider text-slate-900">TECHNICAL DEFENSE</h3>
+</div>
+<p class="text-[10px] font-mono text-slate-500 uppercase tracking-wider mt-0.5">PD-101 · KEY CONCEPTS</p>
+</div>
+<span class="text-[9px] font-mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-300 font-bold">
+          DEFENSE READY
+        </span>
+</div>
+<!-- 3 Interactive Defense Cards -->
+<div class="flex-1 overflow-y-auto flex flex-col gap-2.5 py-2 pr-1">
+<!-- Card 1 -->
+<div class="bg-[#EBF0F7] rounded-lg border border-[#CBD5E1] p-3 hover:border-indigo-400 transition-colors shadow-sm">
+<div class="flex items-center gap-2 mb-1">
+<span class="w-4 h-4 rounded bg-gradient-to-r from-blue-500 to-indigo-600 text-white font-mono text-[10px] font-bold flex items-center justify-center shadow-xs">1</span>
+<h4 class="font-display font-bold text-xs text-indigo-950">Why is it distributed?</h4>
+</div>
+<p class="text-xs text-slate-700 leading-relaxed">
+            Task distribution across 4 decoupled microservices executing on loopback ports <span class="font-mono text-slate-900 font-semibold">:5050-:5053</span>. Each service maintains an isolated memory heap space, ensuring parallel chunk execution without lock contention or thread degradation.
+          </p>
+</div>
+<!-- Card 2 -->
+<div class="bg-[#EBF0F7] rounded-lg border border-[#CBD5E1] p-3 hover:border-emerald-400 transition-colors shadow-sm">
+<div class="flex items-center gap-2 mb-1">
+<span class="w-4 h-4 rounded bg-emerald-100 text-emerald-800 font-mono text-[10px] font-bold flex items-center justify-center">2</span>
+<h4 class="font-display font-bold text-xs text-emerald-950">How do services communicate?</h4>
+</div>
+<p class="text-xs text-slate-700 leading-relaxed">
+            HTTP/REST chunked binary streams transport zip entity payloads across pipeline stages, while high-frequency WebSocket duplex event sockets deliver sub-millisecond execution metrics back to the Electron HUD.
+          </p>
+</div>
+<!-- Card 3 -->
+<div class="bg-[#EBF0F7] rounded-lg border border-[#CBD5E1] p-3 hover:border-rose-400 transition-colors shadow-sm">
+<div class="flex items-center gap-2 mb-1">
+<span class="w-4 h-4 rounded bg-rose-100 text-rose-800 font-mono text-[10px] font-bold flex items-center justify-center">3</span>
+<h4 class="font-display font-bold text-xs text-rose-950">Fault tolerance demonstration?</h4>
+</div>
+<p class="text-xs text-slate-700 leading-relaxed">
+            Injecting failure programmatically targets Worker 2B in Layer 2. The DAG visualizer traps connection loss, updates health to DEGRADED, marks connectors RED INTERRUPTED, and sheds cryptographic verification load onto surviving Clones 2A and 2C.
+          </p>
+</div>
+</div>
+<!-- Footer -->
+<div class="pt-2 border-t border-[#CBD5E1] flex items-center justify-between text-[10px] font-mono text-slate-500">
+<span class="flex items-center gap-1 font-semibold text-slate-700">
+<span class="material-symbols-outlined text-[13px] text-indigo-600">terminal</span>
+          ELECTRON RUNTIME
+        </span>
+<span class="text-slate-600 font-medium">NODE v20.10 / CHROMIUM 120</span>
+</div>
+</div>
+</section>
+</main>
+<!-- ======================================================== -->
+<!-- DRAGGABLE FINANCEBENTO-STYLE TABLE MODAL (#000000) -->
+<!-- ======================================================== -->
+<div class="fixed z-50 transition-transform hidden select-none" id="draggableModalContainer" style="top: 110px; left: calc(50% - 470px); width: 940px; max-width: 95vw;">
+<div class="bg-bentoDark text-slate-100 rounded-xl border border-white/10 bento-glow bento-border flex flex-col overflow-hidden shadow-2xl backdrop-blur-md" id="modalCard">
+<!-- DRAGGABLE HEADER BAR -->
+<div class="bg-neutral-950/95 border-b border-white/10 px-4 py-2.5 flex items-center justify-between cursor-move cursor-grab-active" id="modalHeader">
+<!-- Title & Branding -->
+<div class="flex items-center gap-2.5 pointer-events-none">
+<div class="w-2.5 h-2.5 rounded-sm bg-[#E8FF1F] shadow-[0_0_10px_#E8FF1F]"></div>
+<span class="font-geist font-semibold text-xs tracking-tight text-white flex items-center gap-2">
+          EXECUTION CHUNKS INSPECTOR
+          <span class="text-[10px] font-geistmono px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-neutral-300 font-normal">
+            n8n-style Data Stream
+          </span>
+</span>
+</div>
+<!-- Live quick stats in header -->
+<div class="hidden sm:flex items-center gap-3 font-geistmono text-[11px] text-neutral-400 pointer-events-none">
+<div>TOTAL: <span class="text-white font-semibold" id="table-total-count">10 chunks</span></div>
+<div>PROCESSED: <span class="text-[#E8FF1F] font-semibold" id="table-processed-count">10/10</span></div>
+<div>PAYLOAD: <span class="text-white font-semibold">10.48 MB</span></div>
+</div>
+<!-- Window Action Controls -->
+<div class="flex items-center gap-1.5">
+<button class="w-6 h-6 rounded flex items-center justify-center text-neutral-400 hover:text-white hover:bg-white/10 transition-colors" id="btn-modal-minimize" title="Minimize / Expand View">
+<span class="material-symbols-outlined text-[14px]">remove</span>
+</button>
+<button class="w-6 h-6 rounded flex items-center justify-center text-neutral-400 hover:text-white hover:bg-white/10 transition-colors" id="btn-modal-maximize" title="Maximize View">
+<span class="material-symbols-outlined text-[14px]" id="max-icon">open_in_full</span>
+</button>
+<button class="w-6 h-6 rounded flex items-center justify-center text-neutral-400 hover:text-rose-400 hover:bg-rose-950/40 transition-colors" id="btn-modal-close" title="Close">
+<span class="material-symbols-outlined text-[16px]">close</span>
+</button>
+</div>
+</div>
+<!-- MODAL BODY -->
+<div class="flex flex-col bg-bentoSurface" id="modalContentWrapper">
+<!-- CONTROL TOOLBAR (Search, Node Filters, Export) -->
+<div class="p-3 border-b border-white/10 flex flex-wrap items-center justify-between gap-2.5 bg-neutral-950/70">
+<!-- Search & Filter Cluster -->
+<div class="flex flex-wrap items-center gap-2">
+<!-- Search box -->
+<div class="relative flex items-center">
+<span class="material-symbols-outlined text-[16px] text-neutral-500 absolute left-2.5 pointer-events-none">search</span>
+<input class="bg-black border border-white/15 focus:border-[#E8FF1F]/70 focus:ring-0 text-xs font-geistmono text-white rounded-lg pl-8 pr-3 py-1.5 w-48 placeholder-neutral-500" id="tableSearchInput" placeholder="Search chunk, hash, port..." type="text"/>
+</div>
+<!-- Filter tags -->
+<div class="flex items-center gap-1 font-geist text-xs">
+<button class="tbl-filter px-2 py-1 rounded bg-[#E8FF1F]/15 border border-[#E8FF1F]/40 text-[#E8FF1F] font-medium" data-layer="ALL">All Layers</button>
+<button class="tbl-filter px-2 py-1 rounded bg-black/60 border border-white/10 text-neutral-400 hover:text-white hover:border-white/20" data-layer="L0">L0 Ingest</button>
+<button class="tbl-filter px-2 py-1 rounded bg-black/60 border border-white/10 text-neutral-400 hover:text-white hover:border-white/20" data-layer="L1">L1 Extract</button>
+<button class="tbl-filter px-2 py-1 rounded bg-black/60 border border-white/10 text-neutral-400 hover:text-white hover:border-white/20" data-layer="L2">L2 Analytics</button>
+<button class="tbl-filter px-2 py-1 rounded bg-black/60 border border-white/10 text-neutral-400 hover:text-white hover:border-white/20" data-layer="L3">L3 Output</button>
+</div>
+</div>
+<!-- Export & Refresh Tools -->
+<div class="flex items-center gap-2">
+<button class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-neutral-900 border border-white/15 text-neutral-300 hover:text-white hover:border-white/30 text-xs font-geistmono transition-colors" id="btn-export-json">
+<span class="material-symbols-outlined text-[14px]">data_object</span>
+<span>JSON</span>
+</button>
+<button class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-neutral-900 border border-white/15 text-neutral-300 hover:text-white hover:border-white/30 text-xs font-geistmono transition-colors" id="btn-export-csv">
+<span class="material-symbols-outlined text-[14px]">table_view</span>
+<span>CSV</span>
+</button>
+<div class="h-4 w-px bg-white/10"></div>
+<span class="text-[10px] font-geistmono text-neutral-400 tracking-wider uppercase">
+            IPC STREAM SYNCED
+          </span>
+</div>
+</div>
+<!-- DATA TABLE (FinanceBento / n8n Automation Execution View) -->
+<div class="max-h-[360px] overflow-y-auto modal-scroll relative">
+<table class="w-full text-left border-collapse font-geist text-xs">
+<thead class="bg-black/90 sticky top-0 z-10 border-b border-white/10 text-[11px] font-geist uppercase text-neutral-400 tracking-wider">
+<tr>
+<th class="py-2.5 px-3.5 font-medium">Chunk / Item</th>
+<th class="py-2.5 px-3 font-medium">Pipeline Stage</th>
+<th class="py-2.5 px-3 font-medium">Worker Node</th>
+<th class="py-2.5 px-3 font-medium font-geistmono">SHA-256 Digest</th>
+<th class="py-2.5 px-3 font-medium font-geistmono text-right">Size</th>
+<th class="py-2.5 px-3 font-medium text-center">Status</th>
+<th class="py-2.5 px-3 font-medium font-geistmono text-right">Port</th>
+<th class="py-2.5 px-3 font-medium font-geistmono text-right">Latency</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-white/5 font-geistmono text-xs" id="tableBodyRows">
+<!-- Row 1 -->
+<tr class="hover:bg-white/[0.03] transition-colors" data-layer="L0">
+<td class="py-2.5 px-3.5 font-geist font-medium text-white flex items-center gap-2">
+<span class="w-1.5 h-1.5 rounded-full bg-[#E8FF1F]"></span>
+                chunk_00_header
+              </td>
+<td class="py-2.5 px-3 text-neutral-400 font-geist">L0 · Ingest Buffer</td>
+<td class="py-2.5 px-3 text-indigo-400 font-geist">Hub Orchestrator</td>
+<td class="py-2.5 px-3 text-neutral-300 text-[11px]">e3b0c44298fc1c14...</td>
+<td class="py-2.5 px-3 text-right text-neutral-200">256.4 KB</td>
+<td class="py-2.5 px-3 text-center">
+<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#E8FF1F]/15 text-[#E8FF1F] border border-[#E8FF1F]/30">
+                  COMPLETED
+                </span>
+</td>
+<td class="py-2.5 px-3 text-right text-neutral-400">:5050</td>
+<td class="py-2.5 px-3 text-right text-neutral-300">1.2 ms</td>
+</tr>
+<!-- Row 2 -->
+<tr class="hover:bg-white/[0.03] transition-colors" data-layer="L0">
+<td class="py-2.5 px-3.5 font-geist font-medium text-white flex items-center gap-2">
+<span class="w-1.5 h-1.5 rounded-full bg-[#E8FF1F]"></span>
+                chunk_01_manifest
+              </td>
+<td class="py-2.5 px-3 text-neutral-400 font-geist">L0 · Ingest Buffer</td>
+<td class="py-2.5 px-3 text-indigo-400 font-geist">Hub Orchestrator</td>
+<td class="py-2.5 px-3 text-neutral-300 text-[11px]">8f434346648f6b96...</td>
+<td class="py-2.5 px-3 text-right text-neutral-200">512.0 KB</td>
+<td class="py-2.5 px-3 text-center">
+<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#E8FF1F]/15 text-[#E8FF1F] border border-[#E8FF1F]/30">
+                  COMPLETED
+                </span>
+</td>
+<td class="py-2.5 px-3 text-right text-neutral-400">:5050</td>
+<td class="py-2.5 px-3 text-right text-neutral-300">2.4 ms</td>
+</tr>
+<!-- Row 3 -->
+<tr class="hover:bg-white/[0.03] transition-colors" data-layer="L1">
+<td class="py-2.5 px-3.5 font-geist font-medium text-white flex items-center gap-2">
+<span class="w-1.5 h-1.5 rounded-full bg-[#E8FF1F]"></span>
+                part_00_23_stream
+              </td>
+<td class="py-2.5 px-3 text-neutral-400 font-geist">L1 · Extraction</td>
+<td class="py-2.5 px-3 text-indigo-300 font-geist">Extraction Clone 1A</td>
+<td class="py-2.5 px-3 text-neutral-300 text-[11px]">a591a6d40bf42040...</td>
+<td class="py-2.5 px-3 text-right text-neutral-200">1,024 KB</td>
+<td class="py-2.5 px-3 text-center">
+<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#E8FF1F]/15 text-[#E8FF1F] border border-[#E8FF1F]/30">
+                  COMPLETED
+                </span>
+</td>
+<td class="py-2.5 px-3 text-right text-neutral-400">:5051</td>
+<td class="py-2.5 px-3 text-right text-neutral-300">14.8 ms</td>
+</tr>
+<!-- Row 4 -->
+<tr class="hover:bg-white/[0.03] transition-colors" data-layer="L1">
+<td class="py-2.5 px-3.5 font-geist font-medium text-white flex items-center gap-2">
+<span class="w-1.5 h-1.5 rounded-full bg-[#E8FF1F]"></span>
+                part_24_47_stream
+              </td>
+<td class="py-2.5 px-3 text-neutral-400 font-geist">L1 · Extraction</td>
+<td class="py-2.5 px-3 text-indigo-300 font-geist">Extraction Clone 1B</td>
+<td class="py-2.5 px-3 text-neutral-300 text-[11px]">4b227777d4dd1fc6...</td>
+<td class="py-2.5 px-3 text-right text-neutral-200">1,024 KB</td>
+<td class="py-2.5 px-3 text-center">
+<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#E8FF1F]/15 text-[#E8FF1F] border border-[#E8FF1F]/30">
+                  COMPLETED
+                </span>
+</td>
+<td class="py-2.5 px-3 text-right text-neutral-400">:5051</td>
+<td class="py-2.5 px-3 text-right text-neutral-300">15.1 ms</td>
+</tr>
+<!-- Row 5 -->
+<tr class="hover:bg-white/[0.03] transition-colors" data-layer="L2">
+<td class="py-2.5 px-3.5 font-geist font-medium text-white flex items-center gap-2">
+<span class="w-1.5 h-1.5 rounded-full bg-[#E8FF1F]"></span>
+                media_meta_index
+              </td>
+<td class="py-2.5 px-3 text-neutral-400 font-geist">L2 · Analytics</td>
+<td class="py-2.5 px-3 text-purple-300 font-geist">Analytics Clone 2A</td>
+<td class="py-2.5 px-3 text-neutral-300 text-[11px]">ef2d127de37b942b...</td>
+<td class="py-2.5 px-3 text-right text-neutral-200">512 assets</td>
+<td class="py-2.5 px-3 text-center">
+<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#E8FF1F]/15 text-[#E8FF1F] border border-[#E8FF1F]/30">
+                  COMPLETED
+                </span>
+</td>
+<td class="py-2.5 px-3 text-right text-neutral-400">:5052</td>
+<td class="py-2.5 px-3 text-right text-neutral-300">32.6 ms</td>
+</tr>
+<!-- Row 6 (Fault Target Clone 2B) -->
+<tr class="hover:bg-white/[0.03] transition-colors" data-layer="L2" id="row-target-2b">
+<td class="py-2.5 px-3.5 font-geist font-medium text-white flex items-center gap-2">
+<span class="w-1.5 h-1.5 rounded-full bg-[#E8FF1F]" id="row-dot-2b"></span>
+                merkle_root_tree
+              </td>
+<td class="py-2.5 px-3 text-neutral-400 font-geist">L2 · Analytics</td>
+<td class="py-2.5 px-3 text-purple-300 font-geist" id="row-target-name">Analytics Clone 2B</td>
+<td class="py-2.5 px-3 text-neutral-300 text-[11px]" id="row-target-hash">0x7e8b91a4c920...</td>
+<td class="py-2.5 px-3 text-right text-neutral-200">1,284 hashes</td>
+<td class="py-2.5 px-3 text-center" id="row-target-status-cell">
+<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#E8FF1F]/15 text-[#E8FF1F] border border-[#E8FF1F]/30" id="row-target-status-badge">
+                  COMPLETED
+                </span>
+</td>
+<td class="py-2.5 px-3 text-right text-neutral-400" id="row-target-port">:5052</td>
+<td class="py-2.5 px-3 text-right text-neutral-300" id="row-target-latency">29.4 ms</td>
+</tr>
+<!-- Row 7 -->
+<tr class="hover:bg-white/[0.03] transition-colors" data-layer="L2">
+<td class="py-2.5 px-3.5 font-geist font-medium text-white flex items-center gap-2">
+<span class="w-1.5 h-1.5 rounded-full bg-[#E8FF1F]"></span>
+                csv_digest_blocks
+              </td>
+<td class="py-2.5 px-3 text-neutral-400 font-geist">L2 · Analytics</td>
+<td class="py-2.5 px-3 text-purple-300 font-geist">Analytics Clone 2C</td>
+<td class="py-2.5 px-3 text-neutral-300 text-[11px]">3f79bb7b435b0532...</td>
+<td class="py-2.5 px-3 text-right text-neutral-200">772 rows</td>
+<td class="py-2.5 px-3 text-center">
+<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#E8FF1F]/15 text-[#E8FF1F] border border-[#E8FF1F]/30">
+                  COMPLETED
+                </span>
+</td>
+<td class="py-2.5 px-3 text-right text-neutral-400">:5052</td>
+<td class="py-2.5 px-3 text-right text-neutral-300">22.1 ms</td>
+</tr>
+<!-- Row 8 -->
+<tr class="hover:bg-white/[0.03] transition-colors" data-layer="L3">
+<td class="py-2.5 px-3.5 font-geist font-medium text-white flex items-center gap-2">
+<span class="w-1.5 h-1.5 rounded-full bg-[#E8FF1F]"></span>
+                seal_manifest_sig
+              </td>
+<td class="py-2.5 px-3 text-neutral-400 font-geist">L3 · Output Package</td>
+<td class="py-2.5 px-3 text-emerald-300 font-geist">Deliverable Worker</td>
+<td class="py-2.5 px-3 text-neutral-300 text-[11px]">89c09c31be29d107...</td>
+<td class="py-2.5 px-3 text-right text-neutral-200">6.42 MB</td>
+<td class="py-2.5 px-3 text-center">
+<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#E8FF1F]/15 text-[#E8FF1F] border border-[#E8FF1F]/30">
+                  COMPLETED
+                </span>
+</td>
+<td class="py-2.5 px-3 text-right text-neutral-400">:5053</td>
+<td class="py-2.5 px-3 text-right text-neutral-300">41.9 ms</td>
+</tr>
+</tbody>
+</table>
+</div>
+<!-- MODAL FOOTER -->
+<div class="px-4 py-2.5 border-t border-white/10 bg-neutral-950 flex flex-wrap items-center justify-between text-[11px] font-geistmono text-neutral-400">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-[#E8FF1F]"></span>
+<span class="text-neutral-300">FinanceBento High-Fidelity Inspection Mode</span>
+<span class="text-neutral-600">|</span>
+<span>Click &amp; Drag header anywhere</span>
+</div>
+<div class="flex items-center gap-3">
+<span>COMPRESSION: <span class="text-emerald-400">-35.8%</span></span>
+<button class="text-neutral-300 hover:text-white underline underline-offset-2" id="btn-close-modal-link">Close Inspector</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- ======================================================== -->
+<!-- CLIENT-SIDE ORCHESTRATION & DRAGGABLE MODAL JAVASCRIPT -->
+<!-- ======================================================== -->
+<script>
+  (function initCompleteVisualizerHUD() {
+    // Pipeline State
+    const state = {
+      running: false,
+      speed: 1.0,
+      faultArmed: false,
+      activeFilter: 'ALL',
+      eventCount: 3,
+      modalMinimized: false,
+      modalMaximized: false
+    };
+
+    // UI Elements
+    const btnStart = document.getElementById('btn-start-pipeline');
+    const startText = document.getElementById('start-btn-text');
+    const startIcon = document.getElementById('start-btn-icon');
+    const btnFault = document.getElementById('btn-inject-fault');
+    const faultText = document.getElementById('fault-text');
+    const faultIcon = document.getElementById('fault-icon');
+    const btnReset = document.getElementById('btn-reset');
+    const speedSlider = document.getElementById('speed-slider');
+    const speedLabel = document.getElementById('speed-label');
+    const fileInput = document.getElementById('file-upload-input');
+    const btnUpload = document.getElementById('btn-upload-file');
+    const btnSample = document.getElementById('btn-sample-zip');
+    const chipName = document.getElementById('chip-name');
+    const chipSize = document.getElementById('chip-size');
+    const btnDownload = document.getElementById('btn-download');
+
+    // Cluster Health Elements
+    const dotCluster = document.getElementById('dot-cluster');
+    const labelCluster = document.getElementById('label-cluster');
+    const pillCluster = document.getElementById('pill-cluster');
+    const dotW2 = document.getElementById('dot-w2');
+    const labelW2 = document.getElementById('label-w2');
+
+    // Terminal
+    const terminalFeed = document.getElementById('terminal-feed');
+    const telemetryCount = document.getElementById('telemetry-count');
+    const btnClearTerminal = document.getElementById('btn-clear-terminal');
+    const filterBtns = document.querySelectorAll('.filter-btn');
+
+    // Banner Elements
+    const bannerIconBox = document.getElementById('banner-icon-box');
+    const bannerIcon = document.getElementById('banner-icon');
+    const bannerStatusPill = document.getElementById('banner-status-pill');
+    const bannerDesc = document.getElementById('banner-desc');
+    const resOrigSize = document.getElementById('res-orig-size');
+    const resBundleSize = document.getElementById('res-bundle-size');
+    const resEntities = document.getElementById('res-entities');
+    const resExecTime = document.getElementById('res-exec-time');
+    const resOutcome = document.getElementById('res-outcome');
+
+    // DAG Node Elements
+    const nodeL0 = document.getElementById('node-l0');
+    const l0Status = document.getElementById('l0-status');
+    const l0Metric = document.getElementById('l0-metric');
+
+    const nodeL1a = document.getElementById('node-l1a');
+    const l1aStatus = document.getElementById('l1a-status');
+    const l1aMetric = document.getElementById('l1a-metric');
+
+    const nodeL1b = document.getElementById('node-l1b');
+    const l1bStatus = document.getElementById('l1b-status');
+    const l1bMetric = document.getElementById('l1b-metric');
+
+    const nodeL2a = document.getElementById('node-l2a');
+    const dotL2a = document.getElementById('dot-l2a');
+    const l2aStatus = document.getElementById('l2a-status');
+    const l2aMetric = document.getElementById('l2a-metric');
+
+    const nodeL2b = document.getElementById('node-l2b');
+    const dotL2b = document.getElementById('dot-l2b');
+    const l2bStatus = document.getElementById('l2b-status');
+    const l2bMetric = document.getElementById('l2b-metric');
+    const l2bPortBadge = document.getElementById('l2b-port-badge');
+
+    const nodeL2c = document.getElementById('node-l2c');
+    const dotL2c = document.getElementById('dot-l2c');
+    const l2cStatus = document.getElementById('l2c-status');
+    const l2cMetric = document.getElementById('l2c-metric');
+
+    const nodeL3 = document.getElementById('node-l3');
+    const l3Status = document.getElementById('l3-status');
+    const l3Metric = document.getElementById('l3-metric');
+
+    // SVG Béziers & Packets
+    const path01a = document.getElementById('path-0-1a');
+    const path01b = document.getElementById('path-0-1b');
+    const pkt01a = document.getElementById('pkt-0-1a');
+    const pkt01b = document.getElementById('pkt-0-1b');
+
+    const meshPaths = [
+      document.getElementById('mesh-1a-2a'),
+      document.getElementById('mesh-1a-2b'),
+      document.getElementById('mesh-1a-2c'),
+      document.getElementById('mesh-1b-2a'),
+      document.getElementById('mesh-1b-2b'),
+      document.getElementById('mesh-1b-2c')
+    ];
+    const mesh1a2b = document.getElementById('mesh-1a-2b');
+    const mesh1b2b = document.getElementById('mesh-1b-2b');
+    const pktMesh1 = document.getElementById('pkt-mesh-1');
+    const pktMesh2 = document.getElementById('pkt-mesh-2');
+
+    const path2a3 = document.getElementById('path-2a-3');
+    const path2b3 = document.getElementById('path-2b-3');
+    const path2c3 = document.getElementById('path-2c-3');
+    const pktConverge = document.getElementById('pkt-converge');
+
+    // Modal Table Target Elements
+    const rowTarget2b = document.getElementById('row-target-2b');
+    const rowDot2b = document.getElementById('row-dot-2b');
+    const rowTargetStatusBadge = document.getElementById('row-target-status-badge');
+    const rowTargetPort = document.getElementById('row-target-port');
+    const rowTargetLatency = document.getElementById('row-target-latency');
+
+    // ==========================================
+    // DRAGGABLE MODAL IMPLEMENTATION (Vanilla JS)
+    // ==========================================
+    const modalContainer = document.getElementById('draggableModalContainer');
+    const modalHeader = document.getElementById('modalHeader');
+    const modalContentWrapper = document.getElementById('modalContentWrapper');
+    const btnOpenModalTop = document.getElementById('btn-open-modal-top');
+    const btnOpenModalBanner = document.getElementById('btn-open-modal-banner');
+    const btnModalClose = document.getElementById('btn-modal-close');
+    const btnCloseModalLink = document.getElementById('btn-close-modal-link');
+    const btnModalMinimize = document.getElementById('btn-modal-minimize');
+    const btnModalMaximize = document.getElementById('btn-modal-maximize');
+    const maxIcon = document.getElementById('max-icon');
+
+    let isDragging = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let initialModalLeft = 0;
+    let initialModalTop = 0;
+
+    function openModal() {
+      modalContainer.classList.remove('hidden');
+      log('SYSTEM', 'INFO', 'Opened Draggable Chunks Inspection Table modal.');
+    }
+
+    function closeModal() {
+      modalContainer.classList.add('hidden');
+    }
+
+    btnOpenModalTop.addEventListener('click', openModal);
+    btnOpenModalBanner.addEventListener('click', openModal);
+    btnModalClose.addEventListener('click', closeModal);
+    btnCloseModalLink.addEventListener('click', closeModal);
+
+    // Minimize toggle
+    btnModalMinimize.addEventListener('click', (e) => {
+      e.stopPropagation();
+      state.modalMinimized = !state.modalMinimized;
+      if (state.modalMinimized) {
+        modalContentWrapper.classList.add('hidden');
+      } else {
+        modalContentWrapper.classList.remove('hidden');
+      }
+    });
+
+    // Maximize toggle
+    let previousStyle = {};
+    btnModalMaximize.addEventListener('click', (e) => {
+      e.stopPropagation();
+      state.modalMaximized = !state.modalMaximized;
+      if (state.modalMaximized) {
+        previousStyle = {
+          left: modalContainer.style.left,
+          top: modalContainer.style.top,
+          width: modalContainer.style.width
+        };
+        modalContainer.style.left = '20px';
+        modalContainer.style.top = '70px';
+        modalContainer.style.width = 'calc(100vw - 40px)';
+        maxIcon.textContent = 'close_fullscreen';
+      } else {
+        modalContainer.style.left = previousStyle.left || 'calc(50% - 470px)';
+        modalContainer.style.top = previousStyle.top || '110px';
+        modalContainer.style.width = previousStyle.width || '940px';
+        maxIcon.textContent = 'open_in_full';
+      }
+    });
+
+    // DRAG EVENTS ON HEADER
+    modalHeader.addEventListener('mousedown', (e) => {
+      if (e.target.closest('button')) return; // ignore window buttons
+      isDragging = true;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+
+      const rect = modalContainer.getBoundingClientRect();
+      initialModalLeft = rect.left;
+      initialModalTop = rect.top;
+
+      document.body.style.userSelect = 'none';
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!isDragging) return;
+      const deltaX = e.clientX - dragStartX;
+      const deltaY = e.clientY - dragStartY;
+
+      let newLeft = initialModalLeft + deltaX;
+      let newTop = initialModalTop + deltaY;
+
+      // Bound within viewport bounds
+      newTop = Math.max(10, Math.min(window.innerHeight - 80, newTop));
+      newLeft = Math.max(10, Math.min(window.innerWidth - 100, newLeft));
+
+      modalContainer.style.left = `${newLeft}px`;
+      modalContainer.style.top = `${newTop}px`;
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (isDragging) {
+        isDragging = false;
+        document.body.style.userSelect = '';
+      }
+    });
+
+    // TABLE SEARCH & FILTERS
+    const tableSearchInput = document.getElementById('tableSearchInput');
+    const tableBodyRows = document.getElementById('tableBodyRows');
+    const tblFilterButtons = document.querySelectorAll('.tbl-filter');
+
+    let currentTblLayer = 'ALL';
+
+    tblFilterButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        tblFilterButtons.forEach(b => {
+          b.className = 'tbl-filter px-2 py-1 rounded bg-black/60 border border-white/10 text-neutral-400 hover:text-white hover:border-white/20';
+        });
+        btn.className = 'tbl-filter px-2 py-1 rounded bg-[#E8FF1F]/15 border border-[#E8FF1F]/40 text-[#E8FF1F] font-medium';
+        currentTblLayer = btn.dataset.layer;
+        filterTable();
+      });
+    });
+
+    tableSearchInput.addEventListener('input', () => {
+      filterTable();
+    });
+
+    function filterTable() {
+      const q = tableSearchInput.value.toLowerCase().trim();
+      const rows = tableBodyRows.querySelectorAll('tr');
+
+      rows.forEach(row => {
+        const rowLayer = row.dataset.layer;
+        const text = row.innerText.toLowerCase();
+        const matchesLayer = (currentTblLayer === 'ALL' || rowLayer === currentTblLayer);
+        const matchesSearch = (!q || text.includes(q));
+
+        if (matchesLayer && matchesSearch) {
+          row.classList.remove('hidden');
+        } else {
+          row.classList.add('hidden');
+        }
+      });
+    }
+
+    // EXPORT HANDLERS
+    document.getElementById('btn-export-json').addEventListener('click', () => {
+      log('SYSTEM', 'SUCCESS', 'Exported chunk inspection table as payload-execution.json');
+    });
+    document.getElementById('btn-export-csv').addEventListener('click', () => {
+      log('SYSTEM', 'SUCCESS', 'Exported chunk telemetry metrics as payload-execution.csv');
+    });
+
+    // ==========================================
+    // LOGGING ENGINE
+    // ==========================================
+    function getTime() {
+      const d = new Date();
+      return d.toTimeString().split(' ')[0] + '.' + String(d.getMilliseconds()).padStart(3, '0');
+    }
+
+    function log(source, severity, message) {
+      state.eventCount++;
+      telemetryCount.textContent = `${state.eventCount} EVENTS`;
+
+      const row = document.createElement('div');
+      row.className = 'flex items-start gap-2 leading-relaxed text-slate-400 transition-opacity';
+      row.setAttribute('data-origin', source);
+
+      let badgeBg = 'bg-slate-800 text-slate-300';
+      if (source === 'ORCH') badgeBg = 'bg-gradient-to-r from-blue-950/70 to-indigo-950/70 text-indigo-300 border border-indigo-500/30';
+      else if (source === 'WORKER_1') badgeBg = 'bg-indigo-900/40 text-indigo-300 border border-indigo-500/30';
+      else if (source === 'WORKER_2') badgeBg = severity === 'ERROR' ? 'bg-rose-950 text-rose-300 border border-rose-500/50' : 'bg-purple-900/40 text-purple-300 border border-purple-500/30';
+      else if (source === 'WORKER_3') badgeBg = 'bg-emerald-900/40 text-emerald-300 border border-emerald-500/30';
+
+      let sevBg = 'bg-slate-800 text-slate-400';
+      if (severity === 'INFO') sevBg = 'bg-gradient-to-r from-blue-950/80 to-purple-950/80 text-indigo-300 border border-indigo-500/20';
+      if (severity === 'SUCCESS') sevBg = 'bg-emerald-950/60 text-emerald-400';
+      if (severity === 'WARN') sevBg = 'bg-amber-950/60 text-amber-400';
+      if (severity === 'ERROR') sevBg = 'bg-rose-950 text-rose-400 font-bold';
+
+      row.innerHTML = `
+        <span class="text-slate-600 select-none">${getTime()}</span>
+        <span class="px-1.5 py-0.2 rounded font-semibold text-[10px] ${badgeBg}">${source}</span>
+        <span class="text-[10px] px-1 rounded font-semibold ${sevBg}">${severity}</span>
+        <span class="${severity === 'ERROR' ? 'text-rose-300 font-medium' : 'text-slate-300'}">${message}</span>
+      `;
+
+      if (state.activeFilter !== 'ALL' && state.activeFilter !== source) {
+        row.classList.add('hidden');
+      }
+
+      terminalFeed.appendChild(row);
+      terminalFeed.scrollTop = terminalFeed.scrollHeight;
+    }
+
+    function delay(ms) {
+      return new Promise(res => setTimeout(res, ms / state.speed));
+    }
+
+    // Speed Slider
+    speedSlider.addEventListener('input', (e) => {
+      state.speed = parseFloat(e.target.value);
+      speedLabel.textContent = `${state.speed.toFixed(1)}x`;
+    });
+
+    // Terminal Filter Buttons
+    filterBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        filterBtns.forEach(b => {
+          b.className = 'filter-btn px-2 py-0.5 rounded text-slate-400 hover:text-white hover:bg-slate-800';
+        });
+        btn.className = 'filter-btn px-2 py-0.5 rounded bg-gradient-to-r from-blue-500/25 to-purple-500/25 text-indigo-200 font-semibold border border-indigo-400/40';
+        state.activeFilter = btn.dataset.filter;
+
+        const rows = terminalFeed.querySelectorAll('[data-origin]');
+        rows.forEach(r => {
+          if (state.activeFilter === 'ALL' || r.getAttribute('data-origin') === state.activeFilter) {
+            r.classList.remove('hidden');
+          } else {
+            r.classList.add('hidden');
+          }
+        });
+      });
+    });
+
+    btnClearTerminal.addEventListener('click', () => {
+      terminalFeed.innerHTML = '';
+      state.eventCount = 0;
+      telemetryCount.textContent = '0 EVENTS';
+      log('SYSTEM', 'INFO', 'Console log buffer cleared by administrator.');
+    });
+
+    // File Selection
+    btnUpload.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => {
+      const f = e.target.files[0];
+      if (f) {
+        chipName.textContent = f.name;
+        const mb = (f.size / (1024 * 1024)).toFixed(2);
+        chipSize.textContent = `${mb} MB`;
+        resOrigSize.textContent = `${mb} MB`;
+        log('ORCH', 'INFO', `Staged custom payload: ${f.name} (${mb} MB).`);
+      }
+    });
+
+    btnSample.addEventListener('click', () => {
+      chipName.textContent = 'demo-payload-10mb.zip';
+      chipSize.textContent = '10.00 MB';
+      resOrigSize.textContent = '10.00 MB';
+      log('ORCH', 'INFO', 'Loaded synthetic multipart benchmark package (10.00 MB).');
+    });
+
+    // Fault Injection Toggle
+    btnFault.addEventListener('click', () => {
+      state.faultArmed = !state.faultArmed;
+      if (state.faultArmed) {
+        btnFault.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold shadow-md shadow-rose-600/30 transition-all';
+        faultText.textContent = 'FAULT ARMED (Layer 2)';
+        faultIcon.textContent = 'warning';
+        log('SYSTEM', 'WARN', 'FAULT INJECTION ARMED: Worker 2B configured to drop socket on Layer 2 pass.');
+      } else {
+        btnFault.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-50/90 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-semibold transition-all shadow-sm';
+        faultText.textContent = 'Inject Failure / Test Red';
+        faultIcon.textContent = 'gpp_maybe';
+        log('SYSTEM', 'INFO', 'Fault injection disarmed. Cluster operating at full redundancy.');
+        if (!state.running) resetClusterHealth();
+      }
+    });
+
+    function resetClusterHealth() {
+      dotCluster.className = 'w-2 h-2 rounded-full bg-emerald-500 status-pulse';
+      labelCluster.textContent = 'CLUSTER HEALTH: HEALTHY';
+      labelCluster.className = 'text-[10px] font-bold tracking-wide text-emerald-700';
+      pillCluster.className = 'flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#E2F5EA] border border-emerald-300 shadow-sm transition-colors';
+
+      dotW2.className = 'w-2 h-2 rounded-full bg-emerald-500';
+      labelW2.textContent = 'ONLINE';
+      labelW2.className = 'text-[10px] text-emerald-600 font-bold ml-0.5';
+    }
+
+    function resetHUD() {
+      state.running = false;
+      startText.textContent = 'START PIPELINE';
+      startIcon.textContent = 'play_arrow';
+      startIcon.classList.remove('animate-spin');
+
+      // Reset Nodes
+      [nodeL0, nodeL3].forEach(n => {
+        n.className = 'w-full bg-[#111827] rounded-xl border border-slate-700/80 p-3.5 flex flex-col justify-between transition-all duration-300 shadow-xl min-h-[170px]';
+      });
+      [nodeL1a, nodeL1b].forEach(n => {
+        n.className = 'w-full bg-[#111827] rounded-xl border border-slate-700/80 p-3 flex flex-col justify-between transition-all duration-300 shadow-xl h-[135px]';
+      });
+      [nodeL2a, nodeL2b, nodeL2c].forEach(n => {
+        n.className = 'w-full bg-[#111827] rounded-xl border border-slate-700/80 p-2.5 flex flex-col justify-between transition-all duration-300 shadow-xl h-[95px]';
+      });
+
+      l0Status.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span> READY';
+      l0Status.className = 'inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-black/60 border border-slate-700 text-slate-300';
+      l0Metric.textContent = '0 / 48 (0%)';
+
+      [l1aStatus, l1bStatus].forEach(s => {
+        s.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span> IDLE';
+        s.className = 'inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-black/60 border border-slate-700 text-slate-300';
+      });
+      l1aMetric.textContent = '0 verified';
+      l1bMetric.textContent = '0 verified';
+
+      [l2aStatus, l2bStatus, l2cStatus].forEach(s => {
+        s.textContent = 'IDLE';
+        s.className = 'font-mono text-slate-300 font-semibold';
+      });
+      [dotL2a, dotL2b, dotL2c].forEach(d => d.className = 'w-1.5 h-1.5 rounded-full bg-slate-500');
+      l2aMetric.textContent = '0 items';
+      l2bMetric.textContent = '0 hashes';
+      l2cMetric.textContent = '0 blocks';
+      l2bPortBadge.textContent = 'W2 :5052';
+      l2bPortBadge.className = 'text-[9px] font-mono text-slate-400';
+
+      l3Status.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span> WAITING';
+      l3Status.className = 'inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-black/60 border border-slate-700 text-slate-300';
+      l3Metric.textContent = '0 / 1 Sealed';
+
+      // Reset Connectors
+      path01a.setAttribute('stroke', '#475569');
+      path01b.setAttribute('stroke', '#475569');
+      meshPaths.forEach(p => {
+        p.setAttribute('stroke', '#475569');
+        p.removeAttribute('stroke-dasharray');
+      });
+      path2a3.setAttribute('stroke', '#475569');
+      path2b3.setAttribute('stroke', '#475569');
+      path2c3.setAttribute('stroke', '#475569');
+      path2b3.removeAttribute('stroke-dasharray');
+
+      [pkt01a, pkt01b, pktMesh1, pktMesh2, pktConverge].forEach(p => p.classList.add('hidden'));
+
+      // Reset Banner
+      bannerIconBox.className = 'w-10 h-10 rounded-lg bg-emerald-100/70 border border-emerald-300 flex items-center justify-center text-emerald-700 shrink-0';
+      bannerIcon.textContent = 'hourglass_empty';
+      bannerStatusPill.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-[#E4EBF5] border border-[#CBD5E1] text-slate-700 font-bold';
+      bannerStatusPill.textContent = 'AWAITING EXECUTION';
+      bannerDesc.textContent = 'Run pipeline to begin distributed processing across workers :5050 - :5053.';
+      resOutcome.textContent = 'PENDING';
+      resOutcome.className = 'font-bold text-slate-500';
+      btnDownload.disabled = true;
+      btnDownload.className = 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#E2E8F0] border border-[#CBD5E1] text-slate-400 cursor-not-allowed font-medium text-xs transition-all shadow-sm';
+
+      // Reset Table target row
+      rowDot2b.className = 'w-1.5 h-1.5 rounded-full bg-[#E8FF1F]';
+      rowTargetStatusBadge.className = 'inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#E8FF1F]/15 text-[#E8FF1F] border border-[#E8FF1F]/30';
+      rowTargetStatusBadge.textContent = 'COMPLETED';
+      rowTargetPort.textContent = ':5052';
+      rowTargetPort.className = 'py-2.5 px-3 text-right text-neutral-400';
+      rowTargetLatency.textContent = '29.4 ms';
+
+      resetClusterHealth();
+    }
+
+    btnReset.addEventListener('click', () => {
+      resetHUD();
+      log('SYSTEM', 'INFO', 'Pipeline topology reset to initial state.');
+    });
+
+    btnDownload.addEventListener('click', () => {
+      if (btnDownload.disabled) return;
+      log('ORCH', 'SUCCESS', 'Binary artifact downloaded: pd101-verified-output.zip (6.42 MB). Checksum: 0x9f1a23e');
+    });
+
+    // ==========================================
+    // PIPELINE EXECUTION SIMULATION
+    // ==========================================
+    btnStart.addEventListener('click', async () => {
+      if (state.running) return;
+      resetHUD();
+      state.running = true;
+
+      startText.textContent = 'PIPELINE RUNNING';
+      startIcon.textContent = 'sync';
+      startIcon.classList.add('animate-spin');
+
+      bannerStatusPill.textContent = 'IN PROGRESS';
+      bannerStatusPill.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-gradient-to-r from-blue-100 to-purple-100 text-indigo-800 border border-indigo-300 font-bold';
+      bannerDesc.textContent = 'Dispatching parallel worker threads across cluster ports :5050 - :5053...';
+
+      log('ORCH', 'INFO', 'STAGE 0: Streaming file chunks through Orchestrator memory buffer.');
+
+      // STAGE 0: LAYER 0 INGESTION
+      nodeL0.classList.remove('border-slate-700/80');
+      nodeL0.classList.add('border-emerald-500/70', 'ring-1', 'ring-emerald-500/30');
+      l0Status.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 status-pulse"></span> PROCESSING';
+      l0Status.className = 'inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-emerald-950/40 border border-emerald-500/30 text-emerald-400';
+
+      for (let i = 1; i <= 4; i++) {
+        await delay(200);
+        const chunks = i * 12;
+        l0Metric.textContent = `${chunks} / 48 (${Math.round((chunks / 48) * 100)}%)`;
+      }
+
+      l0Status.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span> BUFFERED';
+      l0Status.className = 'inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-gradient-to-r from-blue-950/60 to-purple-950/60 border border-indigo-500/30 text-indigo-300';
+      log('ORCH', 'SUCCESS', '48 partitions generated. Initiating Channel 0->1 parallel stream.');
+
+      // Channel 0 -> 1 active with Blue-to-Purple Gradient
+      path01a.setAttribute('stroke', 'url(#gradient-flow-01)');
+      path01b.setAttribute('stroke', 'url(#gradient-flow-01)');
+      pkt01a.classList.remove('hidden');
+      pkt01b.classList.remove('hidden');
+
+      await delay(500);
+
+      // STAGE 1: LAYER 1 EXTRACTION
+      nodeL1a.classList.remove('border-slate-700/80');
+      nodeL1a.classList.add('border-emerald-500/70', 'ring-1', 'ring-emerald-500/30');
+      l1aStatus.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 status-pulse"></span> DECOMPRESSING';
+      l1aStatus.className = 'inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-emerald-950/40 border border-emerald-500/30 text-emerald-400';
+      l1aMetric.textContent = '24 / 24 SHA-256 OK';
+
+      nodeL1b.classList.remove('border-slate-700/80');
+      nodeL1b.classList.add('border-emerald-500/70', 'ring-1', 'ring-emerald-500/30');
+      l1bStatus.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 status-pulse"></span> DECOMPRESSING';
+      l1bStatus.className = 'inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-emerald-950/40 border border-emerald-500/30 text-emerald-400';
+      l1bMetric.textContent = '24 / 24 SHA-256 OK';
+
+      log('WORKER_1', 'INFO', 'Extraction Clone 1A verified 24 partitions against SHA-256 manifest.');
+      log('WORKER_1', 'INFO', 'Extraction Clone 1B verified 24 partitions against SHA-256 manifest.');
+
+      await delay(700);
+
+      // STAGE 2: CHANNEL 1 -> 2 (2x3 CROSS-MESH) with Blue-to-Purple Gradient
+      meshPaths.forEach(p => p.setAttribute('stroke', 'url(#gradient-mesh-flow)'));
+      pktMesh1.classList.remove('hidden');
+      pktMesh2.classList.remove('hidden');
+      log('SYSTEM', 'INFO', 'Engaging 2x3 Cross-Mesh socket routing: passing 48 validated objects to Layer 2.');
+
+      await delay(500);
+
+      // STAGE 3: LAYER 2 ANALYTICS WORKERS
+      nodeL2a.classList.remove('border-slate-700/80');
+      nodeL2a.classList.add('border-emerald-500/70', 'ring-1', 'ring-emerald-500/30');
+      dotL2a.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400';
+      l2aStatus.textContent = 'ACTIVE';
+      l2aStatus.className = 'font-mono text-emerald-400 font-semibold';
+      l2aMetric.textContent = '512 assets indexed';
+      log('WORKER_2', 'INFO', 'Clone 2A processed metadata & MIME signatures for 512 media objects.');
+
+      nodeL2c.classList.remove('border-slate-700/80');
+      nodeL2c.classList.add('border-emerald-500/70', 'ring-1', 'ring-emerald-500/30');
+      dotL2c.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400';
+      l2cStatus.textContent = 'ACTIVE';
+      l2cStatus.className = 'font-mono text-emerald-400 font-semibold';
+      l2cMetric.textContent = '772 entries parsed';
+      log('WORKER_2', 'INFO', 'Clone 2C completed delta digest for 772 CSV/table entities.');
+
+      // 2B: Fault Injection Evaluation
+      if (state.faultArmed) {
+        nodeL2b.classList.remove('border-slate-700/80');
+        nodeL2b.classList.add('border-rose-500', 'bg-rose-950/30', 'ring-1', 'ring-rose-500/50');
+        dotL2b.className = 'w-1.5 h-1.5 rounded-full bg-rose-500';
+        l2bStatus.textContent = 'FAULT / TIMEOUT';
+        l2bStatus.className = 'font-mono text-rose-400 font-bold';
+        l2bMetric.textContent = '0 hashes (INTERRUPTED)';
+        l2bPortBadge.textContent = 'ERR :5052';
+        l2bPortBadge.className = 'text-[9px] font-mono text-rose-400 font-bold';
+
+        // Connectors turn RED dashed
+        mesh1a2b.setAttribute('stroke', '#EF4444');
+        mesh1a2b.setAttribute('stroke-dasharray', '4 3');
+        mesh1b2b.setAttribute('stroke', '#EF4444');
+        mesh1b2b.setAttribute('stroke-dasharray', '4 3');
+        path2b3.setAttribute('stroke', '#EF4444');
+        path2b3.setAttribute('stroke-dasharray', '4 3');
+
+        // Degrade Cluster Header
+        dotCluster.className = 'w-2 h-2 rounded-full bg-rose-500';
+        labelCluster.textContent = 'CLUSTER HEALTH: DEGRADED';
+        labelCluster.className = 'text-[10px] font-bold tracking-wide text-rose-700';
+        pillCluster.className = 'flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-rose-50 border border-rose-300 shadow-sm transition-colors';
+
+        dotW2.className = 'w-2 h-2 rounded-full bg-amber-500';
+        labelW2.textContent = 'DEGRADED';
+        labelW2.className = 'text-[10px] text-amber-700 font-bold ml-0.5';
+
+        // Update modal table row for 2B
+        rowDot2b.className = 'w-1.5 h-1.5 rounded-full bg-rose-500';
+        rowTargetStatusBadge.className = 'inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-950/70 text-rose-400 border border-rose-500/40';
+        rowTargetStatusBadge.textContent = 'FAULT (REROUTED)';
+        rowTargetPort.textContent = 'ERR :5052';
+        rowTargetPort.className = 'py-2.5 px-3 text-right text-rose-400 font-bold';
+        rowTargetLatency.textContent = 'TIMEOUT';
+
+        log('WORKER_2', 'ERROR', 'FATAL: Worker 2B connection timed out on port :5052 (CHAOS FAULT TRIGGERED).');
+        log('ORCH', 'WARN', 'CIRCUIT BREAKER ENGAGED: Isolating 2B. Dynamic work-shedding re-routed remaining Merkle tasks to 2A and 2C.');
+      } else {
+        nodeL2b.classList.remove('border-slate-700/80');
+        nodeL2b.classList.add('border-emerald-500/70', 'ring-1', 'ring-emerald-500/30');
+        dotL2b.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400';
+        l2bStatus.textContent = 'ACTIVE';
+        l2bStatus.className = 'font-mono text-emerald-400 font-semibold';
+        l2bMetric.textContent = '1,284 hashes compiled';
+
+        rowDot2b.className = 'w-1.5 h-1.5 rounded-full bg-[#E8FF1F]';
+        rowTargetStatusBadge.className = 'inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#E8FF1F]/15 text-[#E8FF1F] border border-[#E8FF1F]/30';
+        rowTargetStatusBadge.textContent = 'COMPLETED';
+
+        log('WORKER_2', 'SUCCESS', 'Clone 2B signed Merkle Root hash: 0x7e8b91a4c920.');
+      }
+
+      await delay(800);
+
+      // STAGE 4: CHANNEL 2 -> 3 (CONVERGENCE) with Blue-to-Purple Gradient
+      path2a3.setAttribute('stroke', 'url(#gradient-converge-flow)');
+      if (!state.faultArmed) path2b3.setAttribute('stroke', 'url(#gradient-converge-flow)');
+      path2c3.setAttribute('stroke', 'url(#gradient-converge-flow)');
+      pktConverge.classList.remove('hidden');
+      log('WORKER_3', 'INFO', 'Converging 1,284 verified nodes to Layer 3 Output Engine on port :5053.');
+
+      await delay(700);
+
+      // STAGE 5: LAYER 3 OUTPUT DELIVERABLE
+      nodeL3.classList.remove('border-slate-700/80');
+      nodeL3.classList.add('border-emerald-500/70', 'ring-1', 'ring-emerald-500/30');
+      l3Status.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> SEALED';
+      l3Status.className = 'inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-emerald-950/40 border border-emerald-500/30 text-emerald-400';
+      l3Metric.textContent = '1 / 1 Sealed (ZIP SHA-256 OK)';
+
+      // Hide active SVG packets
+      [pkt01a, pkt01b, pktMesh1, pktMesh2, pktConverge].forEach(p => p.classList.add('hidden'));
+
+      // Execution Finished
+      const calcExec = (4.12 / state.speed).toFixed(2);
+      resExecTime.textContent = `${calcExec} s`;
+
+      bannerIcon.textContent = 'verified';
+      if (state.faultArmed) {
+        bannerStatusPill.textContent = 'COMPLETED (FAULT RECOVERED)';
+        bannerStatusPill.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 font-bold';
+        bannerDesc.textContent = `Completed in ${calcExec}s with automatic failover recovery. 1,284 entities signed.`;
+        resOutcome.textContent = 'RECOVERED';
+        resOutcome.className = 'font-bold text-amber-700';
+      } else {
+        bannerStatusPill.textContent = 'COMPLETED SUCCESSFULLY';
+        bannerStatusPill.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold';
+        bannerDesc.textContent = `Pipeline processed 10.00 MB payload down to 6.42 MB in ${calcExec}s. Zero corruption.`;
+        resOutcome.textContent = 'SUCCESS';
+        resOutcome.className = 'font-bold text-emerald-700';
+      }
+
+      btnDownload.disabled = false;
+      btnDownload.className = 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-all shadow-md shadow-emerald-600/30 cursor-pointer';
+
+      startText.textContent = 'RUN AGAIN';
+      startIcon.textContent = 'replay';
+      startIcon.classList.remove('animate-spin');
+
+      log('SYSTEM', 'SUCCESS', `Pipeline batch execution finished in ${calcExec} seconds. Artifact ready for export.`);
+      state.running = false;
+    });
+
+  })();
+</script>
+</body></html>
