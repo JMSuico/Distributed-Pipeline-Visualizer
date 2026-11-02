@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 import { NodeStatus, PackagedResult } from '../../shared/types.js';
+import { FILE_CATEGORIES, OutputMode } from '../../shared/file-categories.js';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 5053;
@@ -43,7 +44,14 @@ app.get('/health', (req, res) => {
 });
 
 app.post('/process', async (req, res) => {
-  const { jobId, transformedPackage, originalSizeBytes = 10485760, startTimeMs = Date.now(), speedMultiplier = 1 } = req.body;
+  const {
+    jobId,
+    transformedPackage,
+    originalSizeBytes = 10485760,
+    startTimeMs = Date.now(),
+    speedMultiplier = 1,
+    outputMode = 'SEPARATE_ZIPS' as OutputMode,
+  } = req.body;
 
   if (!jobId || !transformedPackage) {
     return res.status(400).json({ error: 'Missing jobId or transformedPackage' });
@@ -55,7 +63,7 @@ app.post('/process', async (req, res) => {
   await sendTelemetry('NODE_STATUS_CHANGE', {
     nodeId: 'worker3',
     status: 'processing',
-    message: `Worker 3 compiling final optimized distribution bundle and defense report for job ${jobId}`,
+    message: `Worker 3 compiling final distribution artifacts (${outputMode === 'SINGLE_ZIP' ? 'Single OUTPUT.zip with subfolders' : 'Discrete Categorized ZIPs'}) for job ${jobId}`,
   });
 
   const baseDelay = Math.max(200, Math.floor(1200 / speedMultiplier));
@@ -69,30 +77,137 @@ app.post('/process', async (req, res) => {
 
     const zip = new AdmZip();
     const extractDir = path.join(jobDir, 'extracted');
-    if (fs.existsSync(extractDir)) {
-      zip.addLocalFolder(extractDir, 'extracted_files');
+    const categorizedDir = path.join(jobDir, 'categorized');
+
+    const createdCategoryZips: string[] = [];
+
+    // MODE A: SEPARATE_ZIPS -> Compress each category folder into its own discrete ZIP archive
+    if (outputMode === 'SEPARATE_ZIPS') {
+      if (fs.existsSync(categorizedDir)) {
+        const folders = fs.readdirSync(categorizedDir);
+        for (const folder of folders) {
+          const folderPath = path.join(categorizedDir, folder);
+          if (fs.statSync(folderPath).isDirectory()) {
+            const matchingCat = Object.values(FILE_CATEGORIES).find((c) => c.folderName === folder);
+            const catZipFileName = matchingCat ? matchingCat.zipFileName : `${folder}.zip`;
+            const catZipFilePath = path.join(outputDir, catZipFileName);
+            let created = false;
+
+            // 1. High-speed zero-RAM native tar zip creation on Windows
+            if (process.platform === 'win32') {
+              try {
+                const { execSync } = await import('node:child_process');
+                execSync(`tar -a -cf "${catZipFilePath}" -C "${folderPath}" .`, { stdio: 'ignore', timeout: 300000 });
+                if (fs.existsSync(catZipFilePath) && fs.statSync(catZipFilePath).size > 0) {
+                  created = true;
+                }
+              } catch {
+                // fallback below
+              }
+            }
+
+            // 2. PowerShell .NET ZipFile fallback
+            if (!created && process.platform === 'win32') {
+              try {
+                const { execSync } = await import('node:child_process');
+                const escapedFolder = folderPath.replace(/'/g, "''");
+                const escapedZip = catZipFilePath.replace(/'/g, "''");
+                execSync(
+                  `powershell -NoProfile -Command "[System.Reflection.Assembly]::LoadWithPartialName('System.IO.Compression.FileSystem') | Out-Null; [System.IO.Compression.ZipFile]::CreateFromDirectory('${escapedFolder}', '${escapedZip}')"`,
+                  { stdio: 'ignore', timeout: 300000 }
+                );
+                if (fs.existsSync(catZipFilePath) && fs.statSync(catZipFilePath).size > 0) {
+                  created = true;
+                }
+              } catch {
+                // fallback below
+              }
+            }
+
+            // 3. In-memory AdmZip fallback for small folders
+            if (!created) {
+              const catZip = new AdmZip();
+              catZip.addLocalFolder(folderPath);
+              catZip.writeZip(catZipFilePath);
+            }
+
+            createdCategoryZips.push(catZipFileName);
+
+            // Add to master archive if small (<= 30MB)
+            try {
+              const catStat = fs.statSync(catZipFilePath);
+              if (catStat.size > 0 && catStat.size <= 30 * 1024 * 1024) {
+                zip.addFile(catZipFileName, fs.readFileSync(catZipFilePath));
+              }
+            } catch {
+              // non-fatal
+            }
+          }
+        }
+      }
+    } else {
+      // MODE B: SINGLE_ZIP -> Compress all category folders into a single root OUTPUT.zip containing folders inside
+      const singleZipPath = path.join(outputDir, 'OUTPUT.zip');
+      let createdSingle = false;
+
+      if (fs.existsSync(categorizedDir)) {
+        if (process.platform === 'win32') {
+          try {
+            const { execSync } = await import('node:child_process');
+            execSync(`tar -a -cf "${singleZipPath}" -C "${categorizedDir}" .`, { stdio: 'ignore', timeout: 300000 });
+            if (fs.existsSync(singleZipPath) && fs.statSync(singleZipPath).size > 0) {
+              createdSingle = true;
+            }
+          } catch {}
+        }
+
+        if (!createdSingle && process.platform === 'win32') {
+          try {
+            const { execSync } = await import('node:child_process');
+            const escapedFolder = categorizedDir.replace(/'/g, "''");
+            const escapedZip = singleZipPath.replace(/'/g, "''");
+            execSync(
+              `powershell -NoProfile -Command "[System.Reflection.Assembly]::LoadWithPartialName('System.IO.Compression.FileSystem') | Out-Null; [System.IO.Compression.ZipFile]::CreateFromDirectory('${escapedFolder}', '${escapedZip}')"`,
+              { stdio: 'ignore', timeout: 300000 }
+            );
+            if (fs.existsSync(singleZipPath) && fs.statSync(singleZipPath).size > 0) {
+              createdSingle = true;
+            }
+          } catch {}
+        }
+
+        if (!createdSingle) {
+          const singleZip = new AdmZip();
+          singleZip.addLocalFolder(categorizedDir);
+          singleZip.writeZip(singleZipPath);
+        }
+      }
+
+      createdCategoryZips.push('OUTPUT.zip');
     }
 
     const report = {
       project: 'Distributed Pipeline Visualizer (PD-101)',
       jobId,
-      architecture: '2-Layer Distributed Microservice Pipeline (Orchestrator + 3 Worker Nodes)',
+      architecture: '4-Layer Distributed Microservice Pipeline with Categorical Clones',
       executionTimeline: {
         startedAt: new Date(startTimeMs).toISOString(),
         finishedAt: new Date().toISOString(),
         durationMs: Date.now() - startTimeMs,
       },
       distributionAudit: {
-        worker1Port: 5001,
-        worker2Port: 5002,
-        worker3Port: 5003,
-        orchestratorPort: 5000,
-        stagesExecuted: ['Ingestion & Extraction', 'Content Transformation & Analytics', 'Packaging & Aggregation'],
+        worker1Port: 5051,
+        worker2Port: 5052,
+        worker3Port: 5053,
+        orchestratorPort: 5050,
+        stagesExecuted: ['Ingestion & Extraction', 'Format Alignment & Caching', 'Categorized Folder Structuring', 'Categorical Parallel Compression'],
       },
+      categoricalOutputs: createdCategoryZips,
       contentMetrics: transformedPackage,
     };
 
     zip.addFile('DISTRIBUTED-DEFENSE-REPORT.json', Buffer.from(JSON.stringify(report, null, 2), 'utf-8'));
+    fs.writeFileSync(path.join(outputDir, 'DISTRIBUTED-DEFENSE-REPORT.json'), JSON.stringify(report, null, 2));
 
     const summaryHtml = `<!DOCTYPE html>
 <html>
@@ -117,10 +232,36 @@ h1 { color: #38bdf8; font-size: 20px; }
 </html>`;
 
     zip.addFile('PIPELINE-SUMMARY.html', Buffer.from(summaryHtml, 'utf-8'));
+    fs.writeFileSync(path.join(outputDir, 'PIPELINE-SUMMARY.html'), summaryHtml);
 
-    const outputFileName = `distributed-result-${jobId.slice(0, 8)}.zip`;
-    const outputFilePath = path.join(outputDir, outputFileName);
-    zip.writeZip(outputFilePath);
+    let outputFileName = `distributed-result-${jobId.slice(0, 8)}.zip`;
+    let outputFilePath = path.join(outputDir, outputFileName);
+
+    if (outputMode === 'SINGLE_ZIP') {
+      const singleZipPath = path.join(outputDir, 'OUTPUT.zip');
+      if (fs.existsSync(singleZipPath)) {
+        try {
+          const masterZip = new AdmZip(singleZipPath);
+          masterZip.addFile('DISTRIBUTED-DEFENSE-REPORT.json', Buffer.from(JSON.stringify(report, null, 2), 'utf-8'));
+          masterZip.addFile('PIPELINE-SUMMARY.html', Buffer.from(summaryHtml, 'utf-8'));
+          masterZip.writeZip(singleZipPath);
+        } catch {
+          // non-fatal
+        }
+        outputFileName = 'OUTPUT.zip';
+        outputFilePath = singleZipPath;
+        try {
+          fs.copyFileSync(singleZipPath, path.join(outputDir, `distributed-result-${jobId.slice(0, 8)}.zip`));
+        } catch {}
+      } else {
+        zip.writeZip(outputFilePath);
+        try {
+          fs.copyFileSync(outputFilePath, singleZipPath);
+        } catch {}
+      }
+    } else {
+      zip.writeZip(outputFilePath);
+    }
 
     const stats = fs.statSync(outputFilePath);
     const outputSizeBytes = stats.size;
@@ -138,6 +279,8 @@ h1 { color: #38bdf8; font-size: 20px; }
       outputFilePath,
       downloadUrl: `/api/download/${jobId}`,
       completedAt: Date.now(),
+      outputMode,
+      categoricalOutputs: createdCategoryZips,
     };
 
     currentNodeStatus = 'completed';
@@ -164,8 +307,17 @@ h1 { color: #38bdf8; font-size: 20px; }
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`[Worker 3: Packager] Running as isolated process on port ${PORT}`);
-});
+if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+  const server = app.listen(PORT, () => {
+    console.log(`[Worker 3: Packager] Running as isolated process on port ${PORT}`);
+  });
+  server.on('error', (err: any) => {
+    if (err.code === 'EADDRINUSE') {
+      console.warn(`[Worker 3: Packager] Port ${PORT} is in use; connected to active cluster node.`);
+    } else {
+      console.error('[Worker 3: Packager] Server error:', err);
+    }
+  });
+}
 
 export default app;
