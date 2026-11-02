@@ -139,7 +139,9 @@ app.post('/process', async (req, res) => {
 
       const ext = f.type.toLowerCase();
       const catKey = categoryMeta.key.toLowerCase();
-      categories[catKey] = (categories[catKey] || 0) + 1;
+      if (!['images', 'documents', 'datafiles', 'code', 'media', 'others'].includes(catKey)) {
+        categories[catKey] = (categories[catKey] || 0) + 1;
+      }
 
       if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp'].includes(ext)) {
         categories.images++;
