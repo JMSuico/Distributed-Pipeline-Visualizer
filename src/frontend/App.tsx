@@ -195,8 +195,6 @@ export const App: React.FC = () => {
       } (Saved)`
     );
   }, [addLog]);
-    ]);
-  }, []);
 
   const wsRef = useRef<WebSocket | null>(null);
 
