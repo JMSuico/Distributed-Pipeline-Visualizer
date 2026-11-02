@@ -1,5 +1,7 @@
 export type NodeStatus = 'idle' | 'processing' | 'completed' | 'error' | 'offline';
 
+export type OutputMode = 'SEPARATE_ZIPS' | 'SINGLE_ZIP';
+
 export type ConnectorState = 'idle' | 'active' | 'error';
 
 export type PipelineStage = 'upload' | 'worker1' | 'worker2' | 'worker3' | 'output';
@@ -59,6 +61,9 @@ export interface TransformedPackage {
     documents: number;
     dataFiles: number;
     others: number;
+    code?: number;
+    media?: number;
+    [key: string]: number | undefined;
   };
   metadataIndex: {
     totalEntities: number;
@@ -81,6 +86,8 @@ export interface PackagedResult {
   outputFilePath: string;
   downloadUrl: string;
   completedAt: number;
+  outputMode?: OutputMode;
+  categoricalOutputs?: string[];
 }
 
 export interface WorkerHeartbeat {
@@ -93,6 +100,20 @@ export interface WorkerHeartbeat {
   activeJobId?: string | null;
 }
 
+export interface ChunkRow {
+  id: string;
+  name: string;
+  stage: string;
+  worker: string;
+  hash: string;
+  size: string;
+  status: string;
+  port: string;
+  latency: string;
+  layer: 'L0' | 'L1' | 'L2' | 'L3';
+  isTarget2b?: boolean;
+}
+
 export type TelemetryType = 
   | 'NODE_STATUS_CHANGE'
   | 'CONNECTOR_STATUS_CHANGE'
@@ -101,7 +122,11 @@ export type TelemetryType =
   | 'JOB_COMPLETED'
   | 'JOB_FAILED'
   | 'RESET_STATE'
-  | 'HEARTBEAT_BATCH';
+  | 'HEARTBEAT_BATCH'
+  | 'STAGE_PROGRESS'
+  | 'CHUNK_UPDATE'
+  | 'CONNECTOR_UPDATE'
+  | 'NODE_UPDATE';
 
 export interface TelemetryMessage {
   type: TelemetryType;
