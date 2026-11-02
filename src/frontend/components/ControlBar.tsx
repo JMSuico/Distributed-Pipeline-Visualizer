@@ -1,7 +1,42 @@
 import React, { useRef } from 'react';
+import {
+  Upload,
+  FileCode,
+  FolderArchive,
+  FolderOpen,
+  AlertTriangle,
+  ShieldAlert,
+  Loader2,
+  RotateCcw,
+  Play,
+  Package,
+  FolderTree,
+} from 'lucide-react';
+import {
+  extractZipFileNames,
+  analyzeFileNames,
+  ZipAnalysisResult,
+  formatFileSize,
+  validateZipUploadLimit,
+  MAX_TOTAL_ZIP_SIZE_LABEL,
+  OutputMode,
+} from '../../shared/file-categories.js';
 
 export interface ControlBarProps {
-  onStart: (filePayload?: { base64?: string; filePath?: string; fileName?: string; sizeBytes?: number }) => void;
+  onStart: (filePayload?: {
+    base64?: string;
+    filePath?: string;
+    fileName?: string;
+    sizeBytes?: number;
+    analysis?: ZipAnalysisResult;
+  }) => void;
+  onSelectFile?: (filePayload: {
+    base64?: string;
+    filePath?: string;
+    fileName?: string;
+    sizeBytes?: number;
+    analysis?: ZipAnalysisResult;
+  }) => void;
   onGenerateSample: () => void;
   onReset: () => void;
   onToggleFailure: (enabled: boolean) => void;
@@ -13,10 +48,16 @@ export interface ControlBarProps {
   failureInjected: boolean;
   selectedFileName: string;
   selectedFileSizeMb: string;
+  sharedLocation?: string | null;
+  onChangeSharedLocation?: () => void;
+  outputMode?: OutputMode;
+  onOutputModeChange?: (mode: OutputMode) => void;
+  onUploadError?: (error: string) => void;
 }
 
 export const ControlBar: React.FC<ControlBarProps> = ({
   onStart,
+  onSelectFile,
   onGenerateSample,
   onReset,
   onToggleFailure,
@@ -28,23 +69,117 @@ export const ControlBar: React.FC<ControlBarProps> = ({
   failureInjected,
   selectedFileName,
   selectedFileSizeMb,
+  sharedLocation,
+  onChangeSharedLocation,
+  outputMode = 'SEPARATE_ZIPS',
+  onOutputModeChange,
+  onUploadError,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const handleUploadClick = async () => {
+    if ((window as any).electronAPI?.selectUploadFiles) {
+      try {
+        const res = await (window as any).electronAPI.selectUploadFiles();
+        if (res.canceled || !res.files || res.files.length === 0) return;
+
+        if (res.isLimitExceeded) {
+          const errMsg = `File size limit exceeded: Selected archives total ${formatFileSize(res.totalBytes)}. Maximum allowed limit is ${MAX_TOTAL_ZIP_SIZE_LABEL}.`;
+          if (onUploadError) onUploadError(errMsg);
+          else alert(errMsg);
+          return;
+        }
+
+        const primaryFile = res.files[0];
+        const displayName = res.files.length > 1
+          ? `${res.files.length} Archives (${primaryFile.fileName} + ${res.files.length - 1} more)`
+          : primaryFile.fileName;
+
+        const notify = onSelectFile || onStart;
+        notify({
+          filePath: primaryFile.filePath,
+          fileName: displayName,
+          sizeBytes: res.totalBytes,
+        });
+        return;
+      } catch (err) {
+        console.warn('Native file dialog failed, falling back to input:', err);
+      }
+    }
+    fileInputRef.current?.click();
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+
+    let totalBytes = 0;
+    for (let i = 0; i < fileList.length; i++) {
+      totalBytes += fileList[i].size;
+    }
+
+    const check = validateZipUploadLimit(totalBytes);
+    if (!check.valid) {
+      const errMsg = check.error || `File size limit exceeded: Maximum allowed is ${MAX_TOTAL_ZIP_SIZE_LABEL}.`;
+      if (onUploadError) onUploadError(errMsg);
+      else alert(errMsg);
+      e.target.value = '';
+      return;
+    }
+
+    const primaryFile = fileList[0];
+    const nativePath = (window as any).electronAPI?.getPathForFile?.(primaryFile) || (primaryFile as any).path;
+    const displayName = fileList.length > 1
+      ? `${fileList.length} Archives (${primaryFile.name} + ${fileList.length - 1} more)`
+      : primaryFile.name;
+
+    const notify = onSelectFile || onStart;
+
+    // Electron environment: use native path for zero-RAM handoff!
+    if (nativePath) {
+      notify({
+        filePath: nativePath,
+        fileName: displayName,
+        sizeBytes: totalBytes,
+      });
+      e.target.value = '';
+      return;
+    }
+
+    // Web fallback: Read only the last 2MB tail for Central Directory inspection
+    // to prevent V8 ArrayBuffer allocation failure on multi-gigabyte files!
+    const tailSliceSize = Math.min(primaryFile.size, 2 * 1024 * 1024);
+    const tailSlice = primaryFile.slice(Math.max(0, primaryFile.size - tailSliceSize), primaryFile.size);
 
     const reader = new FileReader();
-    reader.onload = () => {
-      const base64 = (reader.result as string).split(',')[1];
-      onStart({
-        base64,
-        fileName: file.name,
-        sizeBytes: file.size,
+    reader.onerror = (err) => {
+      console.warn('FileReader tail slice error:', err);
+      notify({
+        fileName: displayName,
+        sizeBytes: totalBytes,
       });
     };
-    reader.readAsDataURL(file);
+    reader.onload = () => {
+      try {
+        const buffer = reader.result as ArrayBuffer;
+        const bytes = new Uint8Array(buffer);
+        const fileNames = extractZipFileNames(bytes);
+        const analysis = fileNames.length > 0 ? analyzeFileNames(fileNames) : undefined;
+        notify({
+          fileName: displayName,
+          sizeBytes: totalBytes,
+          analysis,
+        });
+      } catch (err) {
+        console.warn('Tail analysis parsing error:', err);
+        notify({
+          fileName: displayName,
+          sizeBytes: totalBytes,
+        });
+      }
+    };
+    reader.readAsArrayBuffer(tailSlice);
+    e.target.value = '';
   };
 
   return (
@@ -54,20 +189,21 @@ export const ControlBar: React.FC<ControlBarProps> = ({
         <div className="flex flex-wrap items-center gap-2.5">
           <input
             ref={fileInputRef}
-            accept=".zip,.tar,.gz"
+            accept=".zip,.rar,.tar,.gz,.7z"
             className="hidden"
             id="file-upload-input"
             type="file"
+            multiple
             onChange={handleFileChange}
           />
           <button
             className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#EAEFF6] hover:bg-[#E1E8F2] border border-[#CBD5E1] text-xs font-semibold text-slate-800 hover:text-slate-900 transition-all shadow-sm"
             id="btn-upload-file"
             type="button"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={handleUploadClick}
           >
-            <span className="material-symbols-outlined text-[16px] text-indigo-600">upload_file</span>
-            <span>Upload ZIP File</span>
+            <Upload className="w-4 h-4 text-indigo-600" />
+            <span>Upload Archive (ZIP/RAR)</span>
           </button>
 
           <button
@@ -76,17 +212,24 @@ export const ControlBar: React.FC<ControlBarProps> = ({
             type="button"
             onClick={onGenerateSample}
           >
-            <span className="material-symbols-outlined text-[16px] text-slate-500">data_object</span>
+            <FileCode className="w-4 h-4 text-slate-500" />
             <span>Generate Sample 10MB ZIP</span>
           </button>
 
           {/* Current Selected Ingestion Pill */}
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#E8EEF6] border border-[#CBD5E1] font-mono text-xs text-slate-700 shadow-inner" id="file-pill">
-            <span className="material-symbols-outlined text-[15px] text-indigo-600">folder_zip</span>
-            <span className="text-slate-900 font-medium" id="chip-name">{selectedFileName}</span>
+            <FolderArchive className="w-4 h-4 text-indigo-600" />
+            <span className="text-slate-900 font-medium truncate max-w-[200px]" id="chip-name" title={selectedFileName}>
+              {selectedFileName}
+            </span>
             <span className="text-slate-300">•</span>
             <span className="px-1.5 py-0.2 rounded bg-gradient-to-r from-blue-100 to-purple-100 text-indigo-800 border border-indigo-200/60 text-[10px] font-bold" id="chip-size">
-              {selectedFileSizeMb} MB
+              {parseFloat(selectedFileSizeMb) >= 1024
+                ? `${(parseFloat(selectedFileSizeMb) / 1024).toFixed(2)} GB`
+                : `${selectedFileSizeMb} MB`}
+            </span>
+            <span className="text-[9px] px-1.5 py-0.5 rounded bg-indigo-100 border border-indigo-300/80 text-indigo-800 font-semibold uppercase tracking-wider">
+              10 GB MAX
             </span>
           </div>
 
@@ -134,24 +277,76 @@ export const ControlBar: React.FC<ControlBarProps> = ({
             type="button"
             onClick={() => onToggleFailure(!failureInjected)}
           >
-            <span className={`material-symbols-outlined text-[16px] ${failureInjected ? 'text-white' : 'text-rose-600'}`} id="fault-icon">
-              {failureInjected ? 'warning' : 'gpp_maybe'}
-            </span>
+            {failureInjected ? (
+              <AlertTriangle className="w-4 h-4 text-white" />
+            ) : (
+              <ShieldAlert className="w-4 h-4 text-rose-600" />
+            )}
             <span id="fault-text">
               {failureInjected ? 'FAULT ARMED (Layer 2)' : 'Inject Failure / Test Red'}
             </span>
           </button>
 
-          {/* Section D: Primary Execution CTA (Electric Blue-to-Purple / Violet Gradient) */}
+          {/* Section D.1: Output Mode Selector (Separate ZIPs vs Single ZIP with Folders) */}
+          <div className="inline-flex items-center rounded-lg bg-[#E2E8F0] p-0.5 border border-[#CBD5E1] shadow-inner text-xs font-mono" id="output-mode-selector">
+            <button
+              type="button"
+              onClick={() => onOutputModeChange?.('SEPARATE_ZIPS')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-semibold text-[11px] transition-all ${
+                outputMode === 'SEPARATE_ZIPS'
+                  ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+              }`}
+              id="mode-separate-zips"
+              title="Organize separation ZIP files (MSWORD FILES.zip, PYTHON FILES.zip, C SHARP FILES.zip, etc.)"
+            >
+              <Package className="w-3.5 h-3.5" />
+              <span>Separate ZIPs</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOutputModeChange?.('SINGLE_ZIP')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-semibold text-[11px] transition-all ${
+                outputMode === 'SINGLE_ZIP'
+                  ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+              }`}
+              id="mode-single-zip"
+              title="Organize into ONE master OUTPUT.zip containing folders (/MSWORD/, /PYTHON FILES/, /C SHARP FILES/, etc.)"
+            >
+              <FolderTree className="w-3.5 h-3.5" />
+              <span>Single ZIP (Folders)</span>
+            </button>
+          </div>
+
+          {/* Section D.2: Shared Export Location Button */}
+          <button
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#EAEFF6] hover:bg-[#E1E8F2] border border-[#CBD5E1] text-slate-700 hover:text-slate-900 text-xs font-semibold transition-all shadow-sm group"
+            id="btn-shared-location"
+            title={sharedLocation ? `Shared Location: ${sharedLocation} (Click to change)` : 'Set Shared Location for pipeline output deliverables'}
+            type="button"
+            onClick={onChangeSharedLocation}
+          >
+            <FolderOpen className="w-4 h-4 text-indigo-600 group-hover:text-indigo-700" />
+            <span className="font-mono text-[11px] max-w-[130px] truncate" id="shared-location-text">
+              {sharedLocation ? (sharedLocation.split(/[\\/]/).filter(Boolean).pop() || 'Shared Location') : 'Shared Location'}
+            </span>
+          </button>
+
+          {/* Section D: Primary Execution CTA */}
           <button
             className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-500 hover:via-indigo-500 hover:to-purple-500 active:from-blue-700 active:to-purple-700 text-white font-display font-bold text-xs tracking-wider transition-all shadow-lg shadow-indigo-600/30 hover:shadow-purple-600/40"
             id="btn-start-pipeline"
             type="button"
             onClick={() => onStart()}
           >
-            <span className={`material-symbols-outlined text-[18px] ${isRunning ? 'animate-spin' : ''}`} id="start-btn-icon">
-              {isRunning ? 'sync' : hasRun ? 'replay' : 'play_arrow'}
-            </span>
+            {isRunning ? (
+              <Loader2 className="w-4 h-4 animate-spin text-white" />
+            ) : hasRun ? (
+              <RotateCcw className="w-4 h-4 text-white" />
+            ) : (
+              <Play className="w-4 h-4 text-white fill-white" />
+            )}
             <span id="start-btn-text">
               {isRunning ? 'PIPELINE RUNNING' : hasRun ? 'RUN AGAIN' : 'START PIPELINE'}
             </span>
@@ -165,7 +360,7 @@ export const ControlBar: React.FC<ControlBarProps> = ({
             type="button"
             onClick={onReset}
           >
-            <span className="material-symbols-outlined text-[18px]">restart_alt</span>
+            <RotateCcw className="w-4 h-4" />
           </button>
         </div>
       </div>
