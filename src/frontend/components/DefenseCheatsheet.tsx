@@ -1,4 +1,5 @@
 import React from 'react';
+import { ShieldCheck, Terminal } from 'lucide-react';
 
 export const DefenseCheatsheet: React.FC = () => {
   return (
@@ -7,7 +8,7 @@ export const DefenseCheatsheet: React.FC = () => {
       <div className="pb-2.5 border-b border-[#CBD5E1] flex items-center justify-between">
         <div>
           <div className="flex items-center gap-1.5">
-            <span className="material-symbols-outlined text-indigo-600 text-[18px]">verified_user</span>
+            <ShieldCheck className="w-4 h-4 text-indigo-600" />
             <h3 className="font-display font-bold text-xs uppercase tracking-wider text-slate-900">TECHNICAL DEFENSE</h3>
           </div>
           <p className="text-[10px] font-mono text-slate-500 uppercase tracking-wider mt-0.5">PD-101 · KEY CONCEPTS</p>
@@ -62,7 +63,7 @@ export const DefenseCheatsheet: React.FC = () => {
       {/* Footer */}
       <div className="pt-2 border-t border-[#CBD5E1] flex items-center justify-between text-[10px] font-mono text-slate-500">
         <span className="flex items-center gap-1 font-semibold text-slate-700">
-          <span className="material-symbols-outlined text-[13px] text-indigo-600">terminal</span>
+          <Terminal className="w-3.5 h-3.5 text-indigo-600" />
           ELECTRON RUNTIME
         </span>
         <span className="text-slate-600 font-medium">NODE v20.10 / CHROMIUM 120</span>

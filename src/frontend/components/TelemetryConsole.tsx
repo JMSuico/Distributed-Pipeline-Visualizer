@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { Terminal, Trash2 } from 'lucide-react';
 
 export interface TelemetryLog {
   id: string;
@@ -37,7 +38,7 @@ export const TelemetryConsole: React.FC<TelemetryConsoleProps> = ({ logs, onClea
       {/* Terminal Top Bar */}
       <div className="flex items-center justify-between pb-3 border-b border-slate-800">
         <div className="flex items-center gap-2.5">
-          <span className="material-symbols-outlined text-[18px] text-indigo-400">terminal</span>
+          <Terminal className="w-4 h-4 text-indigo-400" />
           <h3 className="font-display font-bold text-xs uppercase tracking-wider text-white">TELEMETRY CONSOLE</h3>
           <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-mono">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 status-pulse" />
@@ -75,7 +76,7 @@ export const TelemetryConsole: React.FC<TelemetryConsoleProps> = ({ logs, onClea
             type="button"
             onClick={onClear}
           >
-            <span className="material-symbols-outlined text-[12px]">delete_sweep</span>
+            <Trash2 className="w-3 h-3" />
             CLEAR
           </button>
         </div>

@@ -1,4 +1,5 @@
 import React from 'react';
+import { CheckCircle2, Loader2, Hourglass, Table, Download } from 'lucide-react';
 
 export interface ResultsBannerProps {
   status: 'AWAITING' | 'RUNNING' | 'SUCCESS' | 'RECOVERED';
@@ -36,9 +37,13 @@ export const ResultsBanner: React.FC<ResultsBannerProps> = ({
             className="w-10 h-10 rounded-lg bg-emerald-100/70 border border-emerald-300 flex items-center justify-center text-emerald-700 shrink-0"
             id="banner-icon-box"
           >
-            <span className="material-symbols-outlined text-[22px]" id="banner-icon">
-              {isCompleted ? 'verified' : isRunning ? 'sync' : 'hourglass_empty'}
-            </span>
+            {isCompleted ? (
+              <CheckCircle2 className="w-5 h-5 text-emerald-700" id="banner-icon" />
+            ) : isRunning ? (
+              <Loader2 className="w-5 h-5 text-indigo-600 animate-spin" id="banner-icon" />
+            ) : (
+              <Hourglass className="w-5 h-5 text-slate-500" id="banner-icon" />
+            )}
           </div>
           <div>
             <div className="flex items-center gap-2">
@@ -126,7 +131,7 @@ export const ResultsBanner: React.FC<ResultsBannerProps> = ({
             type="button"
             onClick={onOpenModal}
           >
-            <span className="material-symbols-outlined text-[16px]">table_rows</span>
+            <Table className="w-4 h-4 text-[#E8FF1F]" />
             <span className="font-geist">Inspect Table</span>
           </button>
 
@@ -142,7 +147,7 @@ export const ResultsBanner: React.FC<ResultsBannerProps> = ({
             type="button"
             onClick={onDownload}
           >
-            <span className="material-symbols-outlined text-[16px]">download</span>
+            <Download className="w-4 h-4" />
             <span>Download Processed ZIP</span>
           </button>
         </div>
