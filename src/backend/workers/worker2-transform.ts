@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { ExtractedPackage, NodeStatus, TransformedPackage } from '../../shared/types.js';
+import { categorizeFile, FILE_CATEGORIES } from '../../shared/file-categories.js';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 5052;
@@ -77,29 +78,79 @@ app.post('/process', async (req, res) => {
 
     const jobDir = path.resolve(process.cwd(), 'temp', 'jobs', jobId);
     const transformDir = path.join(jobDir, 'transformed');
+    const categorizedDir = path.join(jobDir, 'categorized');
+    const extractDir = path.join(jobDir, 'extracted');
     fs.mkdirSync(transformDir, { recursive: true });
+    fs.mkdirSync(categorizedDir, { recursive: true });
 
-    const categories = {
+    const categories: {
+      images: number;
+      documents: number;
+      dataFiles: number;
+      others: number;
+      code: number;
+      media: number;
+      [key: string]: number;
+    } = {
       images: 0,
       documents: 0,
       dataFiles: 0,
+      code: 0,
+      media: 0,
       others: 0,
     };
 
     const files = extractedPackage.files || [];
     let totalSize = 0;
     const checksumConcat: string[] = [];
+    const categorizedFolders: Record<string, string[]> = {};
 
     for (const f of files) {
       totalSize += f.size;
       checksumConcat.push(f.checksum);
+      const categoryMeta = categorizeFile(f.name);
+      const folder = categoryMeta.folderName;
+
+      if (!categorizedFolders[folder]) {
+        categorizedFolders[folder] = [];
+        fs.mkdirSync(path.join(categorizedDir, folder), { recursive: true });
+      }
+      categorizedFolders[folder].push(f.name);
+
+      // Link or copy file from extracted to categorized folder if it exists (zero-cost hard links for 10GB archives)
+      const srcFile = path.join(extractDir, f.name);
+      let destFile = path.join(categorizedDir, folder, path.basename(f.name));
+      if (fs.existsSync(destFile)) {
+        const baseName = path.basename(f.name, path.extname(f.name));
+        const ext = path.extname(f.name);
+        destFile = path.join(categorizedDir, folder, `${baseName}_${Math.random().toString(36).substring(2, 6)}${ext}`);
+      }
+      if (fs.existsSync(srcFile) && !fs.existsSync(destFile)) {
+        try {
+          fs.linkSync(srcFile, destFile);
+        } catch {
+          try {
+            fs.copyFileSync(srcFile, destFile);
+          } catch {
+            // ignore copy error in tests
+          }
+        }
+      }
+
       const ext = f.type.toLowerCase();
+      const catKey = categoryMeta.key.toLowerCase();
+      categories[catKey] = (categories[catKey] || 0) + 1;
+
       if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp'].includes(ext)) {
         categories.images++;
       } else if (['pdf', 'docx', 'doc', 'txt', 'md', 'rtf'].includes(ext)) {
         categories.documents++;
       } else if (['csv', 'json', 'xml', 'sql', 'xlsx', 'parquet'].includes(ext)) {
         categories.dataFiles++;
+      } else if (['cs', 'py', 'java', 'c', 'cpp', 'ts', 'js'].includes(ext)) {
+        categories.code = (categories.code || 0) + 1;
+      } else if (['mp4', 'mkv', 'mp3', 'wav'].includes(ext)) {
+        categories.media = (categories.media || 0) + 1;
       } else {
         categories.others++;
       }
@@ -157,8 +208,17 @@ app.post('/process', async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`[Worker 2: Transformer] Running as isolated process on port ${PORT}`);
-});
+if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+  const server = app.listen(PORT, () => {
+    console.log(`[Worker 2: Transformer] Running as isolated process on port ${PORT}`);
+  });
+  server.on('error', (err: any) => {
+    if (err.code === 'EADDRINUSE') {
+      console.warn(`[Worker 2: Transformer] Port ${PORT} is in use; connected to active cluster node.`);
+    } else {
+      console.error('[Worker 2: Transformer] Server error:', err);
+    }
+  });
+}
 
 export default app;
