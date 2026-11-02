@@ -140,20 +140,6 @@ export const App: React.FC = () => {
     }
   });
 
-  const handleOutputModeChange = useCallback((mode: OutputMode) => {
-    setOutputMode(mode);
-    try {
-      localStorage.setItem('DISTRIBUTIVE_SYSTEM_OUTPUT_MODE', mode);
-    } catch {}
-    addLog(
-      'SYSTEM',
-      'INFO',
-      `Packaging mode configured to: ${
-        mode === 'SINGLE_ZIP' ? 'ONE MASTER ZIP WITH SUBFOLDERS' : 'SEPARATE CATEGORY ZIP FILES'
-      } (Saved)`
-    );
-  }, [addLog]);
-
   const [activeModalStage, setActiveModalStage] = useState<'IDLE' | 'L0' | 'CH01' | 'L1' | 'CH12' | 'L2' | 'CH23' | 'L3'>('IDLE');
   const [activeModalProgress, setActiveModalProgress] = useState(0);
   const [realChunks, setRealChunks] = useState<ChunkRow[]>([]);
@@ -193,6 +179,22 @@ export const App: React.FC = () => {
         severity,
         message,
       },
+    ]);
+  }, []);
+
+  const handleOutputModeChange = useCallback((mode: OutputMode) => {
+    setOutputMode(mode);
+    try {
+      localStorage.setItem('DISTRIBUTIVE_SYSTEM_OUTPUT_MODE', mode);
+    } catch {}
+    addLog(
+      'SYSTEM',
+      'INFO',
+      `Packaging mode configured to: ${
+        mode === 'SINGLE_ZIP' ? 'ONE MASTER ZIP WITH SUBFOLDERS' : 'SEPARATE CATEGORY ZIP FILES'
+      } (Saved)`
+    );
+  }, [addLog]);
     ]);
   }, []);
 
@@ -1022,6 +1024,8 @@ export const App: React.FC = () => {
           l1CloneCount={l1CloneCount}
           l2CloneCount={l2CloneCount}
           l3CloneCount={l3CloneCount}
+          outputMode={outputMode}
+          onOutputModeChange={handleOutputModeChange}
           exportState={exportState}
           exportDirectory={exportDirectory}
           onSelectExportDirectory={handleSelectExportDirectory}
