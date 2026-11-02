@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import { spawn, ChildProcess } from 'node:child_process';
@@ -93,8 +93,23 @@ function spawnWorker(name: string, scriptRelativePath: string, port: number) {
   workerProcesses.push(child);
 }
 
+function cleanStaleClusterPorts() {
+  if (process.platform === 'win32') {
+    try {
+      const { execSync } = require('node:child_process');
+      execSync(
+        'powershell -NoProfile -Command "5050..5053 | ForEach-Object { $c = Get-NetTCPConnection -LocalPort $_ -ErrorAction SilentlyContinue; if ($c) { Stop-Process -Id $c.OwningProcess -Force -ErrorAction SilentlyContinue } }"',
+        { stdio: 'ignore', timeout: 3500 }
+      );
+    } catch {
+      // ignore
+    }
+  }
+}
+
 function startBackendCluster() {
-  console.log('[Electron Supervisor] Booting Distributed Microservice Cluster...');
+  console.log('[Electron Supervisor] Cleaning stale cluster ports and booting Distributed Microservice Cluster...');
+  cleanStaleClusterPorts();
   spawnWorker('Worker-1:Extractor', 'src/backend/workers/worker1-extract.ts', 5051);
   spawnWorker('Worker-2:Transformer', 'src/backend/workers/worker2-transform.ts', 5052);
   spawnWorker('Worker-3:Packager', 'src/backend/workers/worker3-package.ts', 5053);
@@ -116,6 +131,7 @@ function stopBackendCluster() {
       console.error('Failed to kill child process:', e);
     }
   }
+  cleanStaleClusterPorts();
 }
 
 function createWindow() {
@@ -155,14 +171,197 @@ ipcMain.handle('get-system-info', () => {
   };
 });
 
-app.whenReady().then(() => {
-  startBackendCluster();
-  createWindow();
-
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+ipcMain.handle('select-destination-directory', async () => {
+  if (!mainWindow) return { canceled: true, path: null };
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Select Export Destination Folder',
+    properties: ['openDirectory', 'createDirectory'],
   });
+  return {
+    canceled: result.canceled,
+    path: result.filePaths[0] || null,
+  };
 });
+
+ipcMain.handle('select-export-directory', async () => {
+  if (!mainWindow) return { canceled: true, path: null };
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Select Export Destination Folder',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  return {
+    canceled: result.canceled,
+    path: result.filePaths[0] || null,
+  };
+});
+
+ipcMain.handle('select-upload-files', async () => {
+  if (!mainWindow) return { canceled: true, files: [], totalBytes: 0, isLimitExceeded: false };
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Select Archives for Ingestion (Strict 10 GB Total Limit)',
+    properties: ['openFile', 'multiSelections'],
+    filters: [
+      { name: 'Supported Archives (*.zip, *.rar, *.tar, *.gz, *.7z)', extensions: ['zip', 'rar', 'tar', 'gz', '7z'] },
+      { name: 'All Files (*.*)', extensions: ['*'] },
+    ],
+  });
+
+  if (result.canceled || result.filePaths.length === 0) {
+    return { canceled: true, files: [], totalBytes: 0, isLimitExceeded: false };
+  }
+
+  const filesInfo: Array<{ filePath: string; fileName: string; sizeBytes: number }> = [];
+  let totalBytes = 0;
+
+  for (const filePath of result.filePaths) {
+    try {
+      const stat = fs.statSync(filePath);
+      const fileName = path.basename(filePath);
+      filesInfo.push({
+        filePath,
+        fileName,
+        sizeBytes: stat.size,
+      });
+      totalBytes += stat.size;
+    } catch (e) {
+      console.error('Error reading file stat in select-upload-files:', filePath, e);
+    }
+  }
+
+  const MAX_LIMIT = 10 * 1024 * 1024 * 1024; // 10 GB = 10,737,418,240 bytes
+  const isLimitExceeded = totalBytes > MAX_LIMIT;
+
+  return {
+    canceled: false,
+    files: filesInfo,
+    totalBytes,
+    isLimitExceeded,
+    maxLimitBytes: MAX_LIMIT,
+  };
+});
+
+ipcMain.handle('get-default-export-path', () => {
+  return app.getPath('downloads') || app.getPath('documents');
+});
+
+ipcMain.handle('reveal-in-explorer', async (_event, targetPath: string) => {
+  if (!targetPath || !fs.existsSync(targetPath)) {
+    throw new Error(`Target path does not exist: ${targetPath}`);
+  }
+  const stat = fs.statSync(targetPath);
+  if (stat.isDirectory()) {
+    await shell.openPath(targetPath);
+  } else {
+    shell.showItemInFolder(targetPath);
+  }
+  return { success: true, targetPath };
+});
+
+ipcMain.handle('export-archive-bundle', async (_event, payload: any) => {
+  let jobId = payload?.jobId;
+  const destinationDir = payload?.destinationDir || payload?.targetPath;
+  const isPackaged = app.isPackaged;
+  const clusterWorkspace = isPackaged
+    ? path.join(app.getPath('userData'), 'cluster-workspace')
+    : process.cwd();
+
+  const jobsBaseDir = path.join(clusterWorkspace, 'temp', 'jobs');
+  if (!jobId || jobId === 'latest') {
+    if (fs.existsSync(jobsBaseDir)) {
+      const allJobs = fs.readdirSync(jobsBaseDir).filter((d) => fs.existsSync(path.join(jobsBaseDir, d, 'output')));
+      if (allJobs.length > 0) {
+        allJobs.sort(
+          (a, b) =>
+            fs.statSync(path.join(jobsBaseDir, b, 'output')).mtimeMs -
+            fs.statSync(path.join(jobsBaseDir, a, 'output')).mtimeMs
+        );
+        jobId = allJobs[0];
+      }
+    }
+  }
+
+  const sourceJobDir = path.join(jobsBaseDir, jobId || '', 'output');
+  if (!fs.existsSync(sourceJobDir)) {
+    throw new Error(`Job output artifact not found for job [${jobId}]`);
+  }
+
+  fs.mkdirSync(destinationDir, { recursive: true });
+  const files = fs.readdirSync(sourceJobDir);
+  const copiedFiles: string[] = [];
+
+  for (const file of files) {
+    const src = path.join(sourceJobDir, file);
+    const dest = path.join(destinationDir, file);
+    fs.copyFileSync(src, dest);
+    copiedFiles.push(file);
+  }
+
+  if (copiedFiles.length > 0) {
+    const primaryFile = copiedFiles.find((f) => f === 'OUTPUT.zip') || copiedFiles.find((f) => f.endsWith('.zip')) || copiedFiles[0];
+    shell.showItemInFolder(path.join(destinationDir, primaryFile));
+  }
+
+  return {
+    success: true,
+    destinationDir,
+    copiedFiles,
+  };
+});
+
+ipcMain.handle('export-job-artifact', async (_event, { jobId, destinationDir }) => {
+  const isPackaged = app.isPackaged;
+  const clusterWorkspace = isPackaged
+    ? path.join(app.getPath('userData'), 'cluster-workspace')
+    : process.cwd();
+
+  const sourceJobDir = path.join(clusterWorkspace, 'temp', 'jobs', jobId, 'output');
+  if (!fs.existsSync(sourceJobDir)) {
+    throw new Error(`Job output artifact not found for job [${jobId}]`);
+  }
+
+  fs.mkdirSync(destinationDir, { recursive: true });
+  const files = fs.readdirSync(sourceJobDir);
+  const copiedFiles: string[] = [];
+
+  for (const file of files) {
+    const src = path.join(sourceJobDir, file);
+    const dest = path.join(destinationDir, file);
+    fs.copyFileSync(src, dest);
+    copiedFiles.push(file);
+  }
+
+  if (copiedFiles.length > 0) {
+    const primaryFile = copiedFiles.find((f) => f === 'OUTPUT.zip') || copiedFiles.find((f) => f.endsWith('.zip')) || copiedFiles[0];
+    shell.showItemInFolder(path.join(destinationDir, primaryFile));
+  }
+
+  return {
+    success: true,
+    destinationDir,
+    copiedFiles,
+  };
+});
+
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+
+  app.whenReady().then(() => {
+    startBackendCluster();
+    createWindow();
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+}
 
 app.on('window-all-closed', () => {
   stopBackendCluster();
