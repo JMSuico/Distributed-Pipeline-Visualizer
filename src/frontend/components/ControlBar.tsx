@@ -15,28 +15,16 @@ import {
 import {
   extractZipFileNames,
   analyzeFileNames,
-  ZipAnalysisResult,
   formatFileSize,
   validateZipUploadLimit,
   MAX_TOTAL_ZIP_SIZE_LABEL,
   OutputMode,
 } from '../../shared/file-categories.js';
+import type { StagedUploadPayload } from '../../shared/types.js';
 
 export interface ControlBarProps {
-  onStart: (filePayload?: {
-    base64?: string;
-    filePath?: string;
-    fileName?: string;
-    sizeBytes?: number;
-    analysis?: ZipAnalysisResult;
-  }) => void;
-  onSelectFile?: (filePayload: {
-    base64?: string;
-    filePath?: string;
-    fileName?: string;
-    sizeBytes?: number;
-    analysis?: ZipAnalysisResult;
-  }) => void;
+  onStart: (filePayload?: StagedUploadPayload) => void;
+  onSelectFile?: (filePayload: StagedUploadPayload) => void;
   onGenerateSample: () => void;
   onReset: () => void;
   onToggleFailure: (enabled: boolean) => void;
@@ -78,9 +66,9 @@ export const ControlBar: React.FC<ControlBarProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleUploadClick = async () => {
-    if ((window as any).electronAPI?.selectUploadFiles) {
+    if (window.electronAPI?.selectUploadFiles) {
       try {
-        const res = await (window as any).electronAPI.selectUploadFiles();
+        const res = await window.electronAPI.selectUploadFiles();
         if (res.canceled || !res.files || res.files.length === 0) return;
 
         if (res.isLimitExceeded) {
@@ -91,12 +79,14 @@ export const ControlBar: React.FC<ControlBarProps> = ({
         }
 
         const primaryFile = res.files[0];
+        const filePaths = res.files.map((f) => f.filePath);
         const displayName = res.files.length > 1
           ? `${res.files.length} Archives (${primaryFile.fileName} + ${res.files.length - 1} more)`
           : primaryFile.fileName;
 
         const notify = onSelectFile || onStart;
         notify({
+          filePaths,
           filePath: primaryFile.filePath,
           fileName: displayName,
           sizeBytes: res.totalBytes,
@@ -113,10 +103,8 @@ export const ControlBar: React.FC<ControlBarProps> = ({
     const fileList = e.target.files;
     if (!fileList || fileList.length === 0) return;
 
-    let totalBytes = 0;
-    for (let i = 0; i < fileList.length; i++) {
-      totalBytes += fileList[i].size;
-    }
+    const selectedFiles = Array.from(fileList);
+    const totalBytes = selectedFiles.reduce((sum, file) => sum + file.size, 0);
 
     const check = validateZipUploadLimit(totalBytes);
     if (!check.valid) {
@@ -127,18 +115,22 @@ export const ControlBar: React.FC<ControlBarProps> = ({
       return;
     }
 
-    const primaryFile = fileList[0];
-    const nativePath = (window as any).electronAPI?.getPathForFile?.(primaryFile) || (primaryFile as any).path;
-    const displayName = fileList.length > 1
-      ? `${fileList.length} Archives (${primaryFile.name} + ${fileList.length - 1} more)`
+    const primaryFile = selectedFiles[0];
+    const displayName = selectedFiles.length > 1
+      ? `${selectedFiles.length} Archives (${primaryFile.name} + ${selectedFiles.length - 1} more)`
       : primaryFile.name;
 
     const notify = onSelectFile || onStart;
 
-    // Electron environment: use native path for zero-RAM handoff!
-    if (nativePath) {
+    const nativePaths = selectedFiles
+      .map((file) => window.electronAPI?.getPathForFile?.(file) || '')
+      .filter((p) => p.length > 0);
+
+    // Electron environment: use native paths for zero-RAM handoff when all files resolve cleanly
+    if (nativePaths.length === selectedFiles.length) {
       notify({
-        filePath: nativePath,
+        filePaths: nativePaths,
+        filePath: nativePaths[0],
         fileName: displayName,
         sizeBytes: totalBytes,
       });
@@ -146,15 +138,16 @@ export const ControlBar: React.FC<ControlBarProps> = ({
       return;
     }
 
-    // Web fallback: Read only the last 2MB tail for Central Directory inspection
-    // to prevent V8 ArrayBuffer allocation failure on multi-gigabyte files!
-    const tailSliceSize = Math.min(primaryFile.size, 2 * 1024 * 1024);
+    // Web browser fallback: Read only the last 4MB tail for Central Directory inspection
+    // to prevent V8 ArrayBuffer allocation failure on multi-gigabyte files, while retaining File handles for streaming upload!
+    const tailSliceSize = Math.min(primaryFile.size, 4 * 1024 * 1024);
     const tailSlice = primaryFile.slice(Math.max(0, primaryFile.size - tailSliceSize), primaryFile.size);
 
     const reader = new FileReader();
     reader.onerror = (err) => {
       console.warn('FileReader tail slice error:', err);
       notify({
+        files: selectedFiles,
         fileName: displayName,
         sizeBytes: totalBytes,
       });
@@ -166,6 +159,7 @@ export const ControlBar: React.FC<ControlBarProps> = ({
         const fileNames = extractZipFileNames(bytes);
         const analysis = fileNames.length > 0 ? analyzeFileNames(fileNames) : undefined;
         notify({
+          files: selectedFiles,
           fileName: displayName,
           sizeBytes: totalBytes,
           analysis,
@@ -173,6 +167,7 @@ export const ControlBar: React.FC<ControlBarProps> = ({
       } catch (err) {
         console.warn('Tail analysis parsing error:', err);
         notify({
+          files: selectedFiles,
           fileName: displayName,
           sizeBytes: totalBytes,
         });

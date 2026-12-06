@@ -1,0 +1,1611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PD-101 Distributed Pipeline Topology | Interactive Presentation</title>
+  <style>
+:root {
+  --bg-primary: #0B0F17;
+  --bg-panel: #111827;
+  --bg-card: #1E293B;
+  --border-subtle: #334155;
+  --text-primary: #F8FAFC;
+  --text-secondary: #E2E8F0;
+  --text-muted: #CBD5E1;
+  --accent: #10B981;
+  --font-heading: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --font-body: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Consolas', monospace;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 16px;
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  overflow: hidden;
+  overflow-x: hidden;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  line-height: 1.5;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+}
+
+.progress-track {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: rgba(30, 41, 59, 0.9);
+  z-index: 120;
+}
+
+.progress-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #06B6D4, #10B981, #A855F7);
+  transition: width 0.3s var(--ease-out-expo);
+  z-index: 121;
+}
+
+.deck-header {
+  position: fixed;
+  top: 0.65rem;
+  left: clamp(0.75rem, 2.5vw, 2rem);
+  right: clamp(0.75rem, 2.5vw, 2rem);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  z-index: 90;
+  pointer-events: none;
+}
+
+.header-left, .header-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  pointer-events: auto;
+}
+
+.deck-badge {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 0.3rem 0.65rem;
+  border-radius: 6px;
+  background: rgba(17, 24, 39, 0.9);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.deck-port-badge {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(51, 65, 85, 0.7);
+  padding: 0.28rem 0.55rem;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.slide-counter {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--accent);
+  background: rgba(17, 24, 39, 0.92);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  padding: 0.28rem 0.6rem;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: rgba(30, 41, 59, 0.88);
+  border: 1px solid rgba(71, 85, 105, 0.7);
+  border-radius: 6px;
+  padding: 0.3rem 0.65rem;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  white-space: nowrap;
+}
+
+.ctrl-btn:hover,
+.ctrl-btn:focus-visible {
+  background: rgba(51, 65, 85, 0.95);
+  border-color: var(--accent);
+  color: var(--text-primary);
+  outline: none;
+}
+
+.ctrl-btn.is-active {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.deck-stage {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* ============================================
+   SLIDE VIEWPORT ENFORCEMENT
+   Every slide fills exactly one viewport.
+   ============================================ */
+.slide {
+  position: absolute;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: clamp(3.3rem, 6.8vh, 4.25rem) clamp(1.25rem, 3.8vw, 3.5rem);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(10px) scale(0.99);
+  transition: opacity 0.35s var(--ease-out-expo), transform 0.35s var(--ease-out-expo), visibility 0.35s;
+}
+
+.slide.active {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  z-index: 10;
+}
+
+.slide-content {
+  width: 100%;
+  max-width: min(92vw, 1200px);
+  max-height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(0.65rem, 1.4vh, 1.15rem);
+}
+
+.slide-header {
+  border-bottom: 1px solid rgba(51, 65, 85, 0.7);
+  padding-bottom: clamp(0.4rem, 1vh, 0.7rem);
+  flex-shrink: 0;
+}
+
+.slide-category {
+  font-family: var(--font-mono);
+  font-size: clamp(0.68rem, 1vw, 0.82rem);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  margin-bottom: 0.2rem;
+}
+
+.slide-heading {
+  font-family: var(--font-heading);
+  font-size: clamp(1.25rem, 2.5vw, 1.95rem);
+  font-weight: 800;
+  line-height: 1.16;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.slide-title {
+  font-family: var(--font-heading);
+  font-size: clamp(1.65rem, 3.5vw, 2.95rem);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+  margin-bottom: clamp(0.45rem, 1.2vh, 0.85rem);
+}
+
+.slide-subtitle {
+  font-size: clamp(0.9rem, 1.55vw, 1.18rem);
+  font-weight: 400;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  margin-bottom: clamp(0.65rem, 1.5vh, 1.15rem);
+}
+
+.slide-body {
+  font-size: clamp(0.85rem, 1.35vw, 1.02rem);
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+
+.slide-caption {
+  font-size: clamp(0.72rem, 1.1vw, 0.86rem);
+  color: var(--text-muted);
+  text-align: center;
+  margin-top: 0.45rem;
+}
+
+/* ============================================
+   IMAGE CONSTRAINTS
+   ============================================ */
+.slide img,
+.slide video {
+  max-width: 100%;
+  max-height: min(50vh, 400px);
+  object-fit: contain;
+  border-radius: 6px;
+  display: block;
+}
+
+.slide img.hero-image,
+.slide img.diagram-image {
+  max-height: min(55vh, 420px);
+}
+
+.media-frame {
+  background: rgba(17, 24, 39, 0.9);
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  border-radius: 12px;
+  padding: clamp(0.4rem, 0.9vw, 0.75rem);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+/* ============================================
+   GRID & STRATEGY LAYOUTS
+   ============================================ */
+.hero-layout {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: clamp(1.25rem, 3vw, 2.5rem);
+  align-items: center;
+  width: 100%;
+}
+
+.hero-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.pill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: clamp(0.68rem, 0.95vw, 0.78rem);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid;
+  margin-bottom: clamp(0.6rem, 1.3vh, 0.95rem);
+}
+
+.pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.hero-badges-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(0.5rem, 1vw, 0.8rem);
+  width: 100%;
+}
+
+.hero-badge-card {
+  background: rgba(17, 24, 39, 0.88);
+  border: 1px solid rgba(51, 65, 85, 0.8);
+  border-radius: 10px;
+  padding: clamp(0.5rem, 1vh, 0.75rem) clamp(0.65rem, 1.2vw, 0.9rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.hero-badge-label {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.hero-badge-value {
+  font-size: clamp(0.8rem, 1.15vw, 0.94rem);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.hero-visual {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(0.85rem, 1.8vw, 1.5rem);
+  width: 100%;
+}
+
+.stretch-grid {
+  align-items: stretch;
+}
+
+.split-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: clamp(1rem, 2.2vw, 2rem);
+  width: 100%;
+  align-items: center;
+}
+
+.split-layout.asymmetric {
+  grid-template-columns: 3fr 2fr;
+}
+
+.panel-card {
+  background: rgba(17, 24, 39, 0.88);
+  border: 1px solid rgba(51, 65, 85, 0.75);
+  border-radius: 12px;
+  padding: clamp(0.75rem, 1.4vw, 1.2rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.card-heading {
+  font-size: clamp(0.95rem, 1.4vw, 1.12rem);
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.card-body {
+  font-size: clamp(0.78rem, 1.15vw, 0.92rem);
+  color: var(--text-secondary);
+  line-height: 1.48;
+}
+
+.card-meta {
+  margin-top: auto;
+  padding-top: 0.45rem;
+  border-top: 1px solid rgba(51, 65, 85, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.tag-pill {
+  display: inline-block;
+  width: fit-content;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.18rem 0.5rem;
+  border-radius: 5px;
+  border: 1px solid;
+}
+
+.comparison-card-head {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-bottom: 0.25rem;
+}
+
+.status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.comparison-list,
+.proof-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.4rem, 0.85vh, 0.65rem);
+}
+
+.comparison-item,
+.proof-point {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  font-size: clamp(0.78rem, 1.18vw, 0.93rem);
+  line-height: 1.42;
+  color: var(--text-secondary);
+}
+
+.bullet-marker {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-top: 0.46em;
+  flex-shrink: 0;
+}
+
+.comparison-footer {
+  margin-top: auto;
+  padding-top: 0.55rem;
+  border-top: 1px solid;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.showcase-media {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.callouts-stack {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.55rem, 1.1vh, 0.85rem);
+}
+
+.callout-card {
+  gap: 0.35rem;
+}
+
+.diagram-layout {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.55rem, 1.1vh, 0.85rem);
+  width: 100%;
+  min-height: 0;
+}
+
+.diagram-figure {
+  background: rgba(17, 24, 39, 0.9);
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  border-radius: 12px;
+  padding: clamp(0.45rem, 0.9vw, 0.75rem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
+.highlights-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: clamp(0.5rem, 1vw, 0.85rem);
+  width: 100%;
+}
+
+.highlight-chip {
+  background: rgba(17, 24, 39, 0.88);
+  border: 1px solid rgba(51, 65, 85, 0.8);
+  border-radius: 9px;
+  padding: 0.5rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.highlight-label {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.highlight-detail {
+  font-size: clamp(0.74rem, 1.05vw, 0.84rem);
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.cards-grid {
+  display: grid;
+  gap: clamp(0.65rem, 1.3vw, 1.1rem);
+  width: 100%;
+}
+
+.cards-grid.cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cards-grid.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.cards-grid.cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.dashboard-layout,
+.table-layout {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.65rem, 1.3vh, 1rem);
+  width: 100%;
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: clamp(0.65rem, 1.3vw, 1.1rem);
+  width: 100%;
+}
+
+.metric-card {
+  gap: 0.25rem;
+}
+
+.metric-label {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.metric-value {
+  font-family: var(--font-mono);
+  font-size: clamp(1.35rem, 2.5vw, 2.15rem);
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.metric-sublabel {
+  font-size: clamp(0.74rem, 1.05vw, 0.85rem);
+  color: var(--text-secondary);
+}
+
+.summary-banner {
+  border: 1px solid rgba(51, 65, 85, 0.8);
+  border-radius: 10px;
+  padding: clamp(0.65rem, 1.2vw, 1rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 12px;
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  background: rgba(17, 24, 39, 0.9);
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: clamp(0.76rem, 1.12vw, 0.88rem);
+}
+
+.data-table th {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  background: rgba(30, 41, 59, 0.95);
+  padding: clamp(0.5rem, 0.9vh, 0.7rem) clamp(0.6rem, 1.1vw, 0.9rem);
+  border-bottom: 1px solid rgba(51, 65, 85, 0.9);
+}
+
+.data-table td {
+  padding: clamp(0.42rem, 0.85vh, 0.65rem) clamp(0.6rem, 1.1vw, 0.9rem);
+  border-bottom: 1px solid rgba(51, 65, 85, 0.5);
+  color: var(--text-secondary);
+  line-height: 1.38;
+}
+
+.data-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.data-table tbody tr:nth-child(even) {
+  background: rgba(30, 41, 59, 0.35);
+}
+
+.code-block {
+  background: #141926;
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  border-radius: 12px;
+  padding: clamp(0.75rem, 1.5vw, 1.25rem);
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: clamp(0.74rem, 1.2vw, 0.92rem);
+  line-height: 1.55;
+  max-height: min(44vh, 360px);
+  overflow-y: auto;
+}
+
+.formula-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.formula-header {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+  border-bottom: 1px solid rgba(51, 65, 85, 0.7);
+  padding-bottom: 0.35rem;
+}
+
+.formula-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.formula-line {
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.verification-box {
+  margin-top: auto;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid;
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* ============================================
+   BOTTOM NAVIGATION & SPEAKER NOTES
+   ============================================ */
+.deck-nav {
+  position: fixed;
+  bottom: 0.65rem;
+  left: clamp(0.75rem, 2.5vw, 2rem);
+  right: clamp(0.75rem, 2.5vw, 2rem);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  z-index: 90;
+  pointer-events: none;
+}
+
+.nav-controls,
+.nav-dots {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  pointer-events: auto;
+}
+
+.nav-dots {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(51, 65, 85, 0.75);
+  border-radius: 999px;
+  padding: 0.32rem 0.65rem;
+}
+
+.nav-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.5);
+  border: none;
+  cursor: pointer;
+  transition: transform 0.25s ease, background-color 0.25s ease;
+  padding: 0;
+}
+
+.nav-dot:hover {
+  background: var(--text-secondary);
+}
+
+.nav-dot.active {
+  background: var(--accent);
+  transform: scale(1.35);
+}
+
+.slide-hint {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  pointer-events: auto;
+}
+
+.notes-drawer {
+  position: fixed;
+  left: clamp(0.75rem, 2.5vw, 2rem);
+  right: clamp(0.75rem, 2.5vw, 2rem);
+  bottom: 3.1rem;
+  max-height: 28vh;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  border-radius: 12px;
+  padding: 0.85rem 1.1rem;
+  z-index: 110;
+  box-shadow: 0 -10px 35px rgba(0, 0, 0, 0.55);
+  display: none;
+  flex-direction: column;
+  gap: 0.45rem;
+  overflow-y: auto;
+}
+
+.notes-drawer.open {
+  display: flex;
+}
+
+.notes-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.notes-drawer-body {
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+/* ============================================
+   ANIMATIONS BASE
+   ============================================ */
+.reveal {
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity 0.5s var(--ease-out-expo), transform 0.5s var(--ease-out-expo);
+}
+
+.slide.active .reveal {
+  opacity: 1;
+  transform: none;
+}
+
+/* ============================================
+   RESPONSIVE BREAKPOINTS
+   ============================================ */
+@media (max-width: 960px) {
+  .hero-layout {
+    grid-template-columns: 1fr;
+  }
+  .cards-grid.cols-3,
+  .cards-grid.cols-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .slide-hint,
+  .deck-port-badge {
+    display: none;
+  }
+}
+
+@media (max-height: 700px) {
+  .slide {
+    padding: clamp(2.8rem, 6vh, 3.3rem) clamp(1rem, 2.5vw, 2rem);
+  }
+  .slide-title {
+    font-size: clamp(1.35rem, 3.8vw, 2.3rem);
+  }
+  .slide-heading {
+    font-size: clamp(1.1rem, 2.2vw, 1.55rem);
+  }
+}
+
+@media (max-height: 600px) {
+  .slide-subtitle {
+    display: none;
+  }
+  .nav-dots {
+    display: none;
+  }
+  .slide-hint {
+    display: none;
+  }
+}
+
+@media (max-height: 500px) {
+  .slide {
+    padding: 2.4rem 0.85rem;
+  }
+  .slide-title {
+    font-size: clamp(1.15rem, 3.5vw, 1.75rem);
+  }
+  .slide-body {
+    font-size: clamp(0.75rem, 1.4vw, 0.95rem);
+  }
+}
+
+@media (max-width: 600px) {
+  .split-layout,
+  .split-layout.asymmetric,
+  .grid-2,
+  .cards-grid.cols-2,
+  .cards-grid.cols-3,
+  .cards-grid.cols-4,
+  .hero-badges-grid {
+    grid-template-columns: 1fr;
+  }
+  .nav-dots {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slide,
+  .reveal,
+  .progress-bar,
+  .nav-dot,
+  .ctrl-btn {
+    transition: none;
+  }
+  .reveal {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media print {
+  body {
+    overflow: visible;
+    height: auto;
+  }
+  .deck-stage {
+    height: auto;
+    overflow: visible;
+  }
+  .slide {
+    position: relative;
+    inset: auto;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: none;
+    page-break-after: always;
+    break-after: page;
+    height: 100vh;
+    overflow: hidden;
+  }
+  .deck-header,
+  .deck-nav,
+  .progress-track,
+  .progress-bar,
+  .nav-dots,
+  .notes-drawer {
+    display: none;
+  }
+  .reveal {
+    opacity: 1;
+    transform: none;
+  }
+}
+  </style>
+</head>
+<body>
+  <div class="progress-track" aria-hidden="true"></div>
+  <div id="progressBar" class="progress-bar" style="width: 6.25%;"></div>
+
+  <header class="deck-header">
+    <div class="header-left">
+      <a class="ctrl-btn" href="index.html">&larr; Back to Hub</a>
+      <span class="deck-badge">PD-101 Pipeline</span>
+      <span class="deck-port-badge">:5050 - :5053</span>
+    </div>
+    <div class="header-right">
+      <span id="slideCounter" class="slide-counter">01 / 16</span>
+      <button type="button" id="notesBtn" class="ctrl-btn" aria-expanded="false">Notes [N]</button>
+      <button type="button" id="fullscreenBtn" class="ctrl-btn">Fullscreen [F]</button>
+    </div>
+  </header>
+
+  <main class="deck-stage" aria-live="polite">
+<section class="slide active" data-notes="Welcome to the technical defense of the PD-101 Distributed Pipeline Visualizer. This system demonstrates multi-process streaming distribution across four decoupled loopback microservices covering ingestion, parallel extraction, Merkle auditing, and native OS delivery." data-title="PD-101 Distributed Pipeline Visualizer" aria-hidden="false">
+  <div class="slide-content">
+<div class="hero-layout">
+  <div class="hero-copy">
+    <div class="pill-badge" style="color: #10B981; background: rgba(6, 78, 59, 0.65); border-color: rgba(16, 185, 129, 0.45);">
+      <span class="pill-dot" style="background: #10B981;"></span>
+      <span>PD-101 PARALLEL &amp; DISTRIBUTED COMPUTING</span>
+    </div>
+    <h1 class="slide-title">Distributed Pipeline Visualizer:<br>Topology &amp; Multi-Service Engine</h1>
+    <p class="slide-subtitle">A 4-Layer Decoupled Microservice Topology with Streaming Extraction, Merkle Auditing, and Duplex Telemetry</p>
+    <div class="hero-badges-grid"><div class="hero-badge-card" style="border-color: rgba(16, 185, 129, 0.35);">
+  <span class="hero-badge-label" style="color: #10B981;">RUNTIME</span>
+  <span class="hero-badge-value">Node v20.10 / Electron 120</span>
+</div>
+<div class="hero-badge-card" style="border-color: rgba(56, 189, 248, 0.35);">
+  <span class="hero-badge-label" style="color: #38BDF8;">SERVICES</span>
+  <span class="hero-badge-value">4 Nodes (:5050 - :5053)</span>
+</div>
+<div class="hero-badge-card" style="border-color: rgba(168, 85, 247, 0.35);">
+  <span class="hero-badge-label" style="color: #A855F7;">WORKERS</span>
+  <span class="hero-badge-value">6 Scaled Worker Clones</span>
+</div>
+<div class="hero-badge-card" style="border-color: rgba(16, 185, 129, 0.35);">
+  <span class="hero-badge-label" style="color: #10B981;">VERIFIED</span>
+  <span class="hero-badge-value">67/67 Tests &amp; 42/42 Audit</span>
+</div></div>
+  </div>
+  <div class="hero-visual">
+    <div class="media-frame hero-frame" style="border-color: rgba(16, 185, 129, 0.35); box-shadow: 0 20px 50px -15px rgba(16, 185, 129, 0.28);">
+      <img class="hero-image" src="../assets/hero-pd101.png" alt="PD-101 Distributed Pipeline Visualizer" />
+    </div>
+  </div>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Under Tanenbaum and van Steen criteria, true distributed systems lack shared physical memory and coordinate strictly over message passing. By isolating ports 5050 through 5053 into separate OS processes, each worker maintains an independent V8 heap and garbage collector." data-title="Why Loopback Microservices Qualify as Distributed" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #10B981;">Foundational Architecture</div>
+  <h2 class="slide-heading">Why Loopback Microservices Qualify as Distributed</h2>
+</header>
+<div class="grid-2 stretch-grid">
+<article class="panel-card comparison-card" style="border-color: rgba(239, 68, 68, 0.4); background: linear-gradient(180deg, rgba(69, 10, 10, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #EF4444; box-shadow: 0 0 10px rgba(239, 68, 68, 0.7);"></span>
+    <h3 class="card-heading" style="color: #EF4444;">Single-Process Thread Pools</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Shared V8 Heap: Threads contend inside one virtual memory space.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Global GC Pauses: Large buffers stall every thread simultaneously.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Mutex Contention: Shared locks degrade throughput under heavy I/O.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Single Blast Radius: One unhandled OOM crash kills the whole app.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(239, 68, 68, 0.25); color: #EF4444;">Shared-memory concurrency lacks true fault isolation</div>
+</article>
+<article class="panel-card comparison-card" style="border-color: rgba(16, 185, 129, 0.4); background: linear-gradient(180deg, rgba(6, 78, 59, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #10B981; box-shadow: 0 0 10px rgba(16, 185, 129, 0.7);"></span>
+    <h3 class="card-heading" style="color: #10B981;">PD-101 Loopback Mesh (:5050 - :5053)</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #10B981;"></span><span>OS Process Isolation: Hub and 3 workers run in separate PIDs and heaps.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #10B981;"></span><span>Zero Lock Contention: Nodes exchange binary streams and WS frames.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #10B981;"></span><span>Independent GC Cycles: Worker 2 spikes never stall Worker 1.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #10B981;"></span><span>Horizontal Ready: Migrates across physical hosts with no code edits.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(16, 185, 129, 0.25); color: #10B981;">Satisfies Tanenbaum distribution via disjoint memory spaces</div>
+</article>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="This diagram traces the five architectural layers of PD-101. Payloads enter the Hub Orchestrator on port 5050, split across parallel extractors on 5051, fan out across a 2 by 3 mesh into Worker 2 on 5052, converge at Worker 3 on 5053, and reveal safely via Electron IPC." data-title="Decoupled 4-Layer Pipeline &amp; Loopback Mesh" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #10B981;">Cluster Topology</div>
+  <h2 class="slide-heading">Decoupled 4-Layer Pipeline &amp; Loopback Mesh</h2>
+</header>
+<div class="diagram-layout">
+  <figure class="diagram-figure" style="border-color: rgba(16, 185, 129, 0.35);">
+    <img class="diagram-image" src="../assets/pd101-pipeline-architecture.png" alt="End-to-end streaming flow from Layer 0 Hub ingestion through 2 × 3 cross-mesh analytics to Electron IPC reveal." />
+    <figcaption class="slide-caption">End-to-end streaming flow from Layer 0 Hub ingestion through 2 × 3 cross-mesh analytics to Electron IPC reveal.</figcaption>
+  </figure>
+  <div class="highlights-strip"><div class="highlight-chip" style="border-color: rgba(56, 189, 248, 0.35);">
+  <span class="highlight-label" style="color: #38BDF8;">Layer 0 (:5050)</span>
+  <span class="highlight-detail">Hub Orchestrator streams multipart uploads, computes rolling SHA-256, and emits 48 chunks.</span>
+</div>
+<div class="highlight-chip" style="border-color: rgba(56, 189, 248, 0.35);">
+  <span class="highlight-label" style="color: #38BDF8;">Layer 1 (:5051)</span>
+  <span class="highlight-detail">Extraction Clones 1A (00..23) and 1B (24..47) unpack archive descriptors in memory.</span>
+</div>
+<div class="highlight-chip" style="border-color: rgba(16, 185, 129, 0.35);">
+  <span class="highlight-label" style="color: #10B981;">Layer 2 (:5052)</span>
+  <span class="highlight-detail">2 × 3 cross-mesh drives Media Index 2A, Merkle Engine 2B, and 16-Category Digest 2C.</span>
+</div>
+<div class="highlight-chip" style="border-color: rgba(168, 85, 247, 0.35);">
+  <span class="highlight-label" style="color: #A855F7;">Layer 3 &amp; 4 (:5053)</span>
+  <span class="highlight-detail">Packager seals SEPARATE_ZIPS or SINGLE_ZIP and triggers Electron shell.showItemInFolder.</span>
+</div></div>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Each microservice owns a single bounded responsibility and communicates only through HTTP binary streams and WebSocket telemetry packets. Separating Worker 2 heap-heavy hashing from the Hub keeps the control plane responsive below 50 MB RAM." data-title="Four Isolated Node.js Processes &amp; Electron Host" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #10B981;">Service Mesh Nodes</div>
+  <h2 class="slide-heading">Four Isolated Node.js Processes &amp; Electron Host</h2>
+</header>
+<div class="cards-grid cols-2"><article class="panel-card feature-card" style="border-top: 3px solid #38BDF8;">
+  <span class="tag-pill" style="color: #38BDF8; background: rgba(12, 74, 110, 0.7); border-color: rgba(56, 189, 248, 0.4);">PORT :5050</span>
+  <h3 class="card-heading">Hub Orchestrator</h3>
+  <p class="card-body">Ingestion gateway, multipart chunker, WebSocket telemetry hub, and dynamic clone scaling coordinator.</p>
+<div class="card-meta" style="color: #38BDF8;">Heap ~48 MB • Express + WS</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #06B6D4;">
+  <span class="tag-pill" style="color: #06B6D4; background: rgba(8, 51, 68, 0.7); border-color: rgba(6, 182, 212, 0.4);">PORT :5051</span>
+  <h3 class="card-heading">Worker 1: Parallel Extractor</h3>
+  <p class="card-body">Zero-leak streaming archive unpack across Clones 1A and 1B with per-entry SHA-256 partition validation.</p>
+<div class="card-meta" style="color: #06B6D4;">Heap ~112 MB • Clones 1A &amp; 1B</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #10B981;">
+  <span class="tag-pill" style="color: #10B981; background: rgba(6, 78, 59, 0.7); border-color: rgba(16, 185, 129, 0.4);">PORT :5052</span>
+  <h3 class="card-heading">Worker 2: Analytics &amp; Merkle</h3>
+  <p class="card-body">Classifies 1,284 entities into 16 taxonomy categories and builds an 11-level cryptographic Merkle tree.</p>
+<div class="card-meta" style="color: #10B981;">Heap ~145 MB • Clones 2A, 2B, 2C</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #A855F7;">
+  <span class="tag-pill" style="color: #A855F7; background: rgba(46, 16, 101, 0.7); border-color: rgba(168, 85, 247, 0.4);">PORT :5053</span>
+  <h3 class="card-heading">Worker 3: Deliverable Packager</h3>
+  <p class="card-body">Compiles sealed deliverables in SEPARATE_ZIPS or SINGLE_ZIP mode and bridges to Electron IPC reveal.</p>
+<div class="card-meta" style="color: #A855F7;">Native Compression • Dual Output</div>
+</article></div>
+  </div>
+</section>
+<section class="slide" data-notes="Here is a live screenshot of the PD-101 topology canvas during execution. Evaluators can pan and zoom across the DAG while cubic Bezier conduits transition from active blue packet pulses to radiant emerald upon cryptographic verification." data-title="Infinite 2D DAG Canvas &amp; Bezier Conduits" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #10B981;">User Interface</div>
+  <h2 class="slide-heading">Infinite 2D DAG Canvas &amp; Bezier Conduits</h2>
+</header>
+<div class="split-layout showcase-split"><div class="callouts-stack"><article class="panel-card callout-card" style="border-left: 3px solid #10B981;">
+  <span class="tag-pill" style="color: #10B981; background: rgba(6, 78, 59, 0.7); border-color: rgba(16, 185, 129, 0.4);">2D WORKSPACE</span>
+  <h3 class="card-heading">Interactive Pan &amp; Zoom DAG</h3>
+  <p class="card-body">React and Tailwind render virtualized nodes with live port badges (:5050 - :5053) across an infinite canvas.</p>
+</article>
+<article class="panel-card callout-card" style="border-left: 3px solid #38BDF8;">
+  <span class="tag-pill" style="color: #38BDF8; background: rgba(12, 74, 110, 0.7); border-color: rgba(56, 189, 248, 0.4);">BEZIER PIPES</span>
+  <h3 class="card-heading">Luminescent Stream Conduits</h3>
+  <p class="card-body">Cubic Bezier paths animate blue transit pulses, radiant emerald completions, and red fault trips.</p>
+</article>
+<article class="panel-card callout-card" style="border-left: 3px solid #A855F7;">
+  <span class="tag-pill" style="color: #A855F7; background: rgba(46, 16, 101, 0.7); border-color: rgba(168, 85, 247, 0.4);">2 × 3 MESH</span>
+  <h3 class="card-heading">Head-of-Line Decoupling</h3>
+  <p class="card-body">Six concurrent channels route Clones 1A and 1B directly to Clones 2A, 2B, and 2C without blocking.</p>
+</article></div>
+<figure class="showcase-media">
+  <div class="media-frame" style="border-color: rgba(16, 185, 129, 0.35);">
+    <img src="../assets/showcase-topology-dag.jpg" alt="Live PD-101 runtime workspace showing active 2 × 3 cross-mesh routing and per-node cluster health pills." />
+  </div>
+  <figcaption class="slide-caption">Live PD-101 runtime workspace showing active 2 × 3 cross-mesh routing and per-node cluster health pills.</figcaption>
+</figure></div>
+  </div>
+</section>
+<section class="slide" data-notes="Layer 0 prevents memory exhaustion by hashing incoming multipart streams on the fly and slicing payloads into balanced partitions. Layer 1 scales worker clones dynamically, splitting the 48 chunks evenly between Clone 1A and Clone 1B." data-title="Streaming Ingestion &amp; Dynamic Clone Partitioning" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #38BDF8;">Layers 0 &amp; 1</div>
+  <h2 class="slide-heading">Streaming Ingestion &amp; Dynamic Clone Partitioning</h2>
+</header>
+<div class="grid-2 stretch-grid">
+<article class="panel-card comparison-card" style="border-color: rgba(56, 189, 248, 0.4); background: linear-gradient(180deg, rgba(12, 74, 110, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #38BDF8; box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);"></span>
+    <h3 class="card-heading" style="color: #38BDF8;">Layer 0: Hub Ingestion (:5050)</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Pipes demo-payload-10mb.zip through scoped multipart buffers.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Computes rolling SHA-256 digest without buffering full archives.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Partitions 10,485,760 bytes into 48 discrete work packets.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Broadcasts cluster-ready telemetry under 48 MB peak RAM.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(56, 189, 248, 0.25); color: #38BDF8;">Zero full-file RAM spikes during 10 GB upload paths</div>
+</article>
+<article class="panel-card comparison-card" style="border-color: rgba(6, 182, 212, 0.4); background: linear-gradient(180deg, rgba(8, 51, 68, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #06B6D4; box-shadow: 0 0 10px rgba(6, 182, 212, 0.7);"></span>
+    <h3 class="card-heading" style="color: #06B6D4;">Layer 1: Clones 1A &amp; 1B (:5051)</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #06B6D4;"></span><span>Clone 1A audits Partition A covering chunk range 00..23.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #06B6D4;"></span><span>Clone 1B processes Partition B covering chunk range 24..47.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #06B6D4;"></span><span>Dynamic scaling formula spawns up to 6 clones above 50 files.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #06B6D4;"></span><span>Each entry passes continuous SHA-256 verification before handoff.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(6, 182, 212, 0.25); color: #06B6D4;">24 chunks per clone execute concurrently without mutexes</div>
+</article>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Traditional archive extractors leak file handles on Windows when temporary files remain locked across async callbacks. By unpacking purely through scoped memory streams, PD-101 guarantees zero orphan files and flat descriptor usage across 100 consecutive runs." data-title="Zero-Disk In-Memory Unpack &amp; Handle Safety" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #38BDF8;">Stream Reliability</div>
+  <h2 class="slide-heading">Zero-Disk In-Memory Unpack &amp; Handle Safety</h2>
+</header>
+<div class="cards-grid cols-3"><article class="panel-card feature-card" style="border-top: 3px solid #38BDF8;">
+  <span class="tag-pill" style="color: #38BDF8; background: rgba(12, 74, 110, 0.7); border-color: rgba(56, 189, 248, 0.4);">MEMORY STREAM</span>
+  <h3 class="card-heading">No Temp Disk Thrashing</h3>
+  <p class="card-body">Worker 1 pipes ZIP entries through memory transform streams instead of staging temporary files on disk.</p>
+<div class="card-meta" style="color: #38BDF8;">Eliminates Windows file locks</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #10B981;">
+  <span class="tag-pill" style="color: #10B981; background: rgba(6, 78, 59, 0.7); border-color: rgba(16, 185, 129, 0.4);">SCOPED CLEANUP</span>
+  <h3 class="card-heading">Deterministic Teardown</h3>
+  <p class="card-body">Archive descriptors close immediately after each chunk audit, leaving zero orphan files in OS temp folders.</p>
+<div class="card-meta" style="color: #10B981;">Zero handle leaks</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #A855F7;">
+  <span class="tag-pill" style="color: #A855F7; background: rgba(46, 16, 101, 0.7); border-color: rgba(168, 85, 247, 0.4);">SOAK VERIFIED</span>
+  <h3 class="card-heading">100+ Run Descriptor Audit</h3>
+  <p class="card-body">Repeated consecutive extraction runs confirm flat file-descriptor counts and stable V8 heap bounds.</p>
+<div class="card-meta" style="color: #A855F7;">1,284 entities per run</div>
+</article></div>
+  </div>
+</section>
+<section class="slide" data-notes="The 2 by 3 cross-mesh decouples CPU-heavy media probing from cryptographic hashing and taxonomy sorting. Even if Clone 2A encounters large binary assets, Clones 2B and 2C continue draining their queues without head-of-line blocking." data-title="Cross-Mesh Transformation Clones (2A, 2B, 2C)" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #10B981;">Layer 2: Analytics</div>
+  <h2 class="slide-heading">Cross-Mesh Transformation Clones (2A, 2B, 2C)</h2>
+</header>
+<div class="cards-grid cols-3"><article class="panel-card feature-card" style="border-top: 3px solid #10B981;">
+  <span class="tag-pill" style="color: #10B981; background: rgba(6, 78, 59, 0.7); border-color: rgba(16, 185, 129, 0.4);">CLONE 2A</span>
+  <h3 class="card-heading">Media &amp; Binary Indexer</h3>
+  <p class="card-body">Inspects MIME headers, magic bytes, dimensions, and bitrates across 1,284 extracted entities natively.</p>
+<div class="card-meta" style="color: #10B981;">Zero external CLI binaries</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #A855F7;">
+  <span class="tag-pill" style="color: #A855F7; background: rgba(46, 16, 101, 0.7); border-color: rgba(168, 85, 247, 0.4);">CLONE 2B</span>
+  <h3 class="card-heading">Merkle Tree Root Engine</h3>
+  <p class="card-body">Computes SHA-256 leaf digests and folds pairwise hashes into one tamper-evident 32-byte Merkle root.</p>
+<div class="card-meta" style="color: #A855F7;">11 tree levels • &lt; 120 ms</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #38BDF8;">
+  <span class="tag-pill" style="color: #38BDF8; background: rgba(12, 74, 110, 0.7); border-color: rgba(56, 189, 248, 0.4);">CLONE 2C</span>
+  <h3 class="card-heading">Data Ledgers &amp; CSV Digest</h3>
+  <p class="card-body">Parses tabular records and sorts every entity into the deterministic 16-category granular taxonomy.</p>
+<div class="card-meta" style="color: #38BDF8;">16 discrete output folders</div>
+</article></div>
+  </div>
+</section>
+<section class="slide" data-notes="Clone 2B builds an 11-level binary Merkle tree over all 1,284 file leaves in under 120 milliseconds. Any bit flip during IPC or network transit changes the root hash immediately, giving the defense panel an indisputable integrity check." data-title="Tamper-Evident Merkle Tree Root Verification" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #A855F7;">Cryptographic Audit</div>
+  <h2 class="slide-heading">Tamper-Evident Merkle Tree Root Verification</h2>
+</header>
+<div class="split-layout proof-layout">
+  <div class="code-block formula-panel" style="border-color: rgba(168, 85, 247, 0.45);">
+    <div class="formula-header">FORMAL SPECIFICATION</div>
+    <div class="formula-lines"><div class="formula-line">Leaf Digest:   Lᵢ = SHA-256(Entityᵢ)   for i ∈ {1, …, 1,284}</div>
+<div class="formula-line">Parent Node:   H_parent = SHA-256(H_left ∥ H_right)</div>
+<div class="formula-line">Tree Depth:    ⌈log₂(1,284)⌉ = 11 levels → 32-byte Root</div>
+<div class="formula-line">Verified Root: 7a8fe8b1…9b12c4e0   (Constructed in &lt; 120 ms)</div></div>
+  </div>
+  <div class="panel-card proof-explanation">
+    <h3 class="card-heading" style="color: #A855F7;">Zero-Tamper Integrity Guarantees</h3>
+    <ul class="proof-list"><li class="proof-point"><span class="bullet-marker" style="background: #A855F7;"></span><span>Every extracted entity becomes an immutable cryptographic leaf before packaging.</span></li>
+<li class="proof-point"><span class="bullet-marker" style="background: #A855F7;"></span><span>Altering a single bit in any of 1,284 files invalidates the entire Merkle Root Hash.</span></li>
+<li class="proof-point"><span class="bullet-marker" style="background: #A855F7;"></span><span>Inclusion proofs verify individual files in O(log N) = 11 steps without full scans.</span></li>
+<li class="proof-point"><span class="bullet-marker" style="background: #A855F7;"></span><span>Audit benchmark confirms zero discrepancies between ingestion and final manifest.</span></li></ul>
+<div class="verification-box" style="border-color: rgba(168, 85, 247, 0.4); background: rgba(46, 16, 101, 0.4); color: #A855F7;">Merkle Root Hash is embedded inside the signed JSON manifest at Layer 3</div>
+  </div>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Rather than dumping extracted files into a flat directory, Clone 2C classifies payloads into sixteen strictly defined categories. This structured taxonomy powers selective archive downloads in SEPARATE_ZIPS mode." data-title="16-Category Granular File Taxonomy Engine" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #10B981;">Layer 2: Taxonomy</div>
+  <h2 class="slide-heading">16-Category Granular File Taxonomy Engine</h2>
+</header>
+<div class="table-layout">
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th scope="col">Media &amp; Docs</th><th scope="col">Engineering &amp; Data</th><th scope="col">System &amp; Design</th><th scope="col">Logs &amp; Fallback</th></tr></thead>
+      <tbody><tr><td>1. Documents (PDF, DOCX)</td><td>5. Code (TS, PY, RS, GO)</td><td>9. Database (SQL, SQLITE)</td><td>13. Configs (JSON, YAML)</td></tr>
+<tr><td>2. Images (PNG, JPG, SVG)</td><td>6. Archives (ZIP, TAR, 7Z)</td><td>10. Executables (EXE, ELF)</td><td>14. Backups (BAK, DUMP)</td></tr>
+<tr><td>3. Audio (MP3, WAV, FLAC)</td><td>7. Spreadsheets (XLSX, CSV)</td><td>11. Fonts (TTF, OTF, WOFF)</td><td>15. Markdown (MD, TXT, LOG)</td></tr>
+<tr><td>4. Video (MP4, MKV, MOV)</td><td>8. Slides (PPTX, KEY)</td><td>12. Vector (AI, EPS, CDR)</td><td>16. Unclassified (Unknown)</td></tr></tbody>
+    </table>
+  </div>
+<div class="summary-banner" style="border-left: 4px solid #10B981; background: linear-gradient(90deg, rgba(6, 78, 59, 0.4) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <h3 class="card-heading" style="color: #10B981;">Deterministic Magic-Byte &amp; Extension Routing</h3>
+  <p class="card-body">Clone 2C inspects binary headers alongside extensions so mislabeled files still land in their proper category folder.</p>
+</div>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Worker 3 supports two compilation strategies controlled from the UI Control Bar. SEPARATE_ZIPS lets clients fetch only documents or images, while SINGLE_ZIP creates one cryptographically sealed bundle achieving a 35.8 percent size reduction." data-title="Dual-Mode Deliverable Compilation on Port :5053" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #A855F7;">Layer 3: Packaging</div>
+  <h2 class="slide-heading">Dual-Mode Deliverable Compilation on Port :5053</h2>
+</header>
+<div class="grid-2 stretch-grid">
+<article class="panel-card comparison-card" style="border-color: rgba(56, 189, 248, 0.4); background: linear-gradient(180deg, rgba(12, 74, 110, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #38BDF8; box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);"></span>
+    <h3 class="card-heading" style="color: #38BDF8;">Mode A: SEPARATE_ZIPS</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Builds an isolated ZIP per populated taxonomy category.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Outputs targeted archives like documents.zip and images.zip.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Enables parallel downstream downloads for selective clients.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Compresses active category streams concurrently in Worker 3.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(56, 189, 248, 0.25); color: #38BDF8;">Ideal when consumers need specific asset classes only</div>
+</article>
+<article class="panel-card comparison-card" style="border-color: rgba(168, 85, 247, 0.4); background: linear-gradient(180deg, rgba(46, 16, 101, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #A855F7; box-shadow: 0 0 10px rgba(168, 85, 247, 0.7);"></span>
+    <h3 class="card-heading" style="color: #A855F7;">Mode B: SINGLE_ZIP</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #A855F7;"></span><span>Consolidates all 16 folders into processed_bundle.zip.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #A855F7;"></span><span>Embeds a sealed JSON manifest signed with the Merkle Root.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #A855F7;"></span><span>Compresses 10.00 MB down to 6.42 MB (−35.8% reduction).</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #A855F7;"></span><span>Completes full 1,284-file sealing in 4.12 seconds end-to-end.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(168, 85, 247, 0.25); color: #A855F7;">Single verifiable bundle for archival and grading</div>
+</article>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Security continues into Layer 4 desktop integration. Instead of spawning shell commands that risk command injection, the renderer invokes a typed preload bridge that validates output paths and calls Electron native shell APIs." data-title="Electron IPC Bridge &amp; Native Explorer Reveal" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #10B981;">Layer 4: Host OS</div>
+  <h2 class="slide-heading">Electron IPC Bridge &amp; Native Explorer Reveal</h2>
+</header>
+<div class="cards-grid cols-2"><article class="panel-card feature-card" style="border-top: 3px solid #38BDF8;">
+  <span class="tag-pill" style="color: #38BDF8; background: rgba(12, 74, 110, 0.7); border-color: rgba(56, 189, 248, 0.4);">SANDBOXED UI</span>
+  <h3 class="card-heading">Zero Direct Filesystem Access</h3>
+  <p class="card-body">The React renderer stays locked inside Chromium sandboxing with nodeIntegration disabled for security.</p>
+<div class="card-meta" style="color: #38BDF8;">Context isolation enforced</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #10B981;">
+  <span class="tag-pill" style="color: #10B981; background: rgba(6, 78, 59, 0.7); border-color: rgba(16, 185, 129, 0.4);">PRELOAD API</span>
+  <h3 class="card-heading">Typed Context Bridge Channel</h3>
+  <p class="card-body">UI buttons invoke window.electronAPI.revealInFolder() across a strictly allow-listed IPC channel.</p>
+<div class="card-meta" style="color: #10B981;">Whitelist-only IPC bridge</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #A855F7;">
+  <span class="tag-pill" style="color: #A855F7; background: rgba(46, 16, 101, 0.7); border-color: rgba(168, 85, 247, 0.4);">PATH GUARD</span>
+  <h3 class="card-heading">Traversal Prevention Filter</h3>
+  <p class="card-body">Main process canonicalizes paths and rejects any target escaping the cluster-workspace output root.</p>
+<div class="card-meta" style="color: #A855F7;">Blocks ../ escape attempts</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #F59E0B;">
+  <span class="tag-pill" style="color: #F59E0B; background: rgba(69, 26, 3, 0.7); border-color: rgba(245, 158, 11, 0.4);">NATIVE OS</span>
+  <h3 class="card-heading">Zero Shell Command Spawning</h3>
+  <p class="card-body">Calls Electron shell.showItemInFolder() natively instead of spawning cmd or explorer subprocesses.</p>
+<div class="card-meta" style="color: #F59E0B;">Zero command injection risk</div>
+</article></div>
+  </div>
+</section>
+<section class="slide" data-notes="These figures come directly from live benchmark runs on the 10-megabyte demonstration archive. Processing 1,284 entities across four isolated Node processes completes in 4.12 seconds and yields a 6.42-megabyte verified archive." data-title="End-to-End 10 MB Payload Benchmark Telemetry" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #10B981;">Empirical Benchmarks</div>
+  <h2 class="slide-heading">End-to-End 10 MB Payload Benchmark Telemetry</h2>
+</header>
+<div class="dashboard-layout">
+  <div class="metrics-grid"><article class="panel-card metric-card" style="border-color: rgba(16, 185, 129, 0.38);">
+  <div class="metric-label">PIPELINE RUNTIME</div>
+  <div class="metric-value" style="color: #10B981;">4.12 s</div>
+  <div class="metric-sublabel">Full 4-layer 10 MB run</div>
+</article>
+<article class="panel-card metric-card" style="border-color: rgba(168, 85, 247, 0.38);">
+  <div class="metric-label">BUNDLE COMPRESSION</div>
+  <div class="metric-value" style="color: #A855F7;">6.42 MB</div>
+  <div class="metric-sublabel">−35.8% from 10.00 MB</div>
+</article>
+<article class="panel-card metric-card" style="border-color: rgba(56, 189, 248, 0.38);">
+  <div class="metric-label">ENTITIES PROCESSED</div>
+  <div class="metric-value" style="color: #38BDF8;">1,284</div>
+  <div class="metric-sublabel">48 partitioned chunks</div>
+</article>
+<article class="panel-card metric-card" style="border-color: rgba(6, 182, 212, 0.38);">
+  <div class="metric-label">STREAM THROUGHPUT</div>
+  <div class="metric-value" style="color: #06B6D4;">24.3 MB/s</div>
+  <div class="metric-sublabel">Merkle build &lt; 120 ms</div>
+</article></div>
+  <div class="summary-banner" style="border-left: 4px solid #10B981; background: linear-gradient(90deg, rgba(6, 78, 59, 0.45) 0%, rgba(17, 24, 39, 0.92) 100%);">
+    <h3 class="card-heading" style="color: #10B981;">BENCHMARK VERIFICATION SUMMARY</h3>
+    <p class="card-body">Across live cluster benchmarks on demo-payload-10mb.zip, all 1,284 files cleared extraction, 16-category sorting, and Merkle hashing in 4.12 seconds while keeping Hub RAM under 48 MB.</p>
+  </div>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="During a defense demo, raw pipelines finish too fast to observe visually. Our token-bucket speed slider scales inter-stage latency from 0.1x to 5.0x while the full-duplex WebSocket stream logs every worker event in real time." data-title="Duplex WebSocket HUD &amp; Speed Throttle Control" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #38BDF8;">Observability &amp; Defense</div>
+  <h2 class="slide-heading">Duplex WebSocket HUD &amp; Speed Throttle Control</h2>
+</header>
+<div class="split-layout showcase-split"><figure class="showcase-media">
+  <div class="media-frame" style="border-color: rgba(56, 189, 248, 0.35);">
+    <img src="../assets/showcase-telemetry-defense.jpg" alt="Live Telemetry Console (ws://127.0.0.1:5050/stream) and Execution Result HUD during academic defense inspection." />
+  </div>
+  <figcaption class="slide-caption">Live Telemetry Console (ws://127.0.0.1:5050/stream) and Execution Result HUD during academic defense inspection.</figcaption>
+</figure>
+<div class="callouts-stack"><article class="panel-card callout-card" style="border-left: 3px solid #38BDF8;">
+  <span class="tag-pill" style="color: #38BDF8; background: rgba(12, 74, 110, 0.7); border-color: rgba(56, 189, 248, 0.4);">ZERO POLLING</span>
+  <h3 class="card-heading">Push-Based WebSocket Bus</h3>
+  <p class="card-body">Emits JSON telemetry packets tagged by ALL, ORCH, W1, W2, and W3 at sub-millisecond HUD latency.</p>
+</article>
+<article class="panel-card callout-card" style="border-left: 3px solid #10B981;">
+  <span class="tag-pill" style="color: #10B981; background: rgba(6, 78, 59, 0.7); border-color: rgba(16, 185, 129, 0.4);">0.1× – 5.0×</span>
+  <h3 class="card-heading">Token-Bucket Speed Slider</h3>
+  <p class="card-body">Throttles inter-stage transit down to 0.1× so evaluators can visually inspect packet routing live.</p>
+</article>
+<article class="panel-card callout-card" style="border-left: 3px solid #A855F7;">
+  <span class="tag-pill" style="color: #A855F7; background: rgba(46, 16, 101, 0.7); border-color: rgba(168, 85, 247, 0.4);">AUDIT HUD</span>
+  <h3 class="card-heading">Merkle &amp; Export Readout</h3>
+  <p class="card-body">Displays live chunk counts, compression savings, Merkle root digest, and native Reveal button.</p>
+</article></div></div>
+  </div>
+</section>
+<section class="slide" data-notes="Fault tolerance is testable live from the Control Bar. Injecting an HTTP 500 error in Worker 2 turns the Bezier conduits red, trips the orchestrator circuit breaker before Worker 3 writes corrupt bundles, and recovers without restarting any daemon." data-title="HTTP 500 Fault Injection &amp; Circuit Breaker Trip" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #EF4444;">Resilience &amp; Recovery</div>
+  <h2 class="slide-heading">HTTP 500 Fault Injection &amp; Circuit Breaker Trip</h2>
+</header>
+<div class="cards-grid cols-3"><article class="panel-card feature-card" style="border-top: 3px solid #EF4444;">
+  <span class="tag-pill" style="color: #EF4444; background: rgba(69, 10, 10, 0.7); border-color: rgba(239, 68, 68, 0.4);">STEP 1: INJECT</span>
+  <h3 class="card-heading">Simulated Worker 2 Failure</h3>
+  <p class="card-body">Toggling Inject Failure triggers an intentional HTTP 500 timeout when chunks reach port :5052.</p>
+<div class="card-meta" style="color: #EF4444;">Controlled chaos test</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #F59E0B;">
+  <span class="tag-pill" style="color: #F59E0B; background: rgba(69, 26, 3, 0.7); border-color: rgba(245, 158, 11, 0.4);">STEP 2: ISOLATE</span>
+  <h3 class="card-heading">Red Line &amp; Breaker Trip</h3>
+  <p class="card-body">Conduits flash glowing red while the Hub trips its circuit breaker and halts downstream Worker 3 packaging.</p>
+<div class="card-meta" style="color: #F59E0B;">Prevents corrupt output</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #10B981;">
+  <span class="tag-pill" style="color: #10B981; background: rgba(6, 78, 59, 0.7); border-color: rgba(16, 185, 129, 0.4);">STEP 3: RECOVER</span>
+  <h3 class="card-heading">Scoped Rollback &amp; Reset</h3>
+  <p class="card-body">Releases open stream descriptors cleanly without crashing PIDs; clearing the toggle restores green runs.</p>
+<div class="card-meta" style="color: #10B981;">Zero service restart needed</div>
+</article></div>
+  </div>
+</section>
+<section class="slide" data-notes="In summary, PD-101 satisfies all distributed computing requirements across process isolation, fault circuit breaking, and cryptographic integrity. All 67 Vitest tests, 42 hard challenge checks, and 35 physical archive checks pass cleanly." data-title="100% Green Verification Suite &amp; Defense Summary" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #10B981;">Defense Readiness</div>
+  <h2 class="slide-heading">100% Green Verification Suite &amp; Defense Summary</h2>
+</header>
+<div class="table-layout">
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th scope="col">Verification Layer</th><th scope="col">Passing Scope</th><th scope="col">Target Verified</th><th scope="col">Status</th></tr></thead>
+      <tbody><tr><td>Vitest Unit &amp; Integration</td><td>67 / 67 tests (22 suites)</td><td>IPC, scaling, taxonomy, Merkle</td><td>100% PASS</td></tr>
+<tr><td>Hard Challenge Audit</td><td>42 / 42 live checks</td><td>Cluster health &amp; red-line trip</td><td>100% PASS</td></tr>
+<tr><td>Physical Deliverable Run</td><td>35 / 35 disk checks</td><td>SEPARATE &amp; SINGLE ZIP hashes</td><td>100% PASS</td></tr>
+<tr><td>Memory Isolation Audit</td><td>4 PIDs (:5050 - :5053)</td><td>Disjoint V8 heaps &amp; zero leaks</td><td>VERIFIED</td></tr></tbody>
+    </table>
+  </div>
+<div class="summary-banner" style="border-left: 4px solid #10B981; background: linear-gradient(90deg, rgba(6, 78, 59, 0.4) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <h3 class="card-heading" style="color: #10B981;">DEFENSE READY: PARALLEL &amp; DISTRIBUTED COMPUTING</h3>
+  <p class="card-body">PD-101 passes every automated unit, integration, and physical cluster test with zero skipped assertions.</p>
+</div>
+</div>
+  </div>
+</section>
+  </main>
+
+  <aside id="notesDrawer" class="notes-drawer" aria-label="Speaker Notes">
+    <div class="notes-drawer-head">
+      <span id="notesTitle">Speaker Notes - 01 / 16 (PD-101 Distributed Pipeline Visualizer)</span>
+      <button type="button" id="closeNotesBtn" class="ctrl-btn">Close [Esc]</button>
+    </div>
+    <p id="notesBody" class="notes-drawer-body">Welcome to the technical defense of the PD-101 Distributed Pipeline Visualizer. This system demonstrates multi-process streaming distribution across four decoupled loopback microservices covering ingestion, parallel extraction, Merkle auditing, and native OS delivery.</p>
+  </aside>
+
+  <nav class="deck-nav" aria-label="Slide Navigation">
+    <div class="nav-controls">
+      <button type="button" id="prevBtn" class="ctrl-btn" disabled>&larr; Prev</button>
+      <button type="button" id="nextBtn" class="ctrl-btn">Next &rarr;</button>
+    </div>
+    <div class="nav-dots" role="tablist" aria-label="Slide Dots"><button type="button" class="nav-dot active" data-slide-index="0" aria-label="Go to slide 1"></button><button type="button" class="nav-dot" data-slide-index="1" aria-label="Go to slide 2"></button><button type="button" class="nav-dot" data-slide-index="2" aria-label="Go to slide 3"></button><button type="button" class="nav-dot" data-slide-index="3" aria-label="Go to slide 4"></button><button type="button" class="nav-dot" data-slide-index="4" aria-label="Go to slide 5"></button><button type="button" class="nav-dot" data-slide-index="5" aria-label="Go to slide 6"></button><button type="button" class="nav-dot" data-slide-index="6" aria-label="Go to slide 7"></button><button type="button" class="nav-dot" data-slide-index="7" aria-label="Go to slide 8"></button><button type="button" class="nav-dot" data-slide-index="8" aria-label="Go to slide 9"></button><button type="button" class="nav-dot" data-slide-index="9" aria-label="Go to slide 10"></button><button type="button" class="nav-dot" data-slide-index="10" aria-label="Go to slide 11"></button><button type="button" class="nav-dot" data-slide-index="11" aria-label="Go to slide 12"></button><button type="button" class="nav-dot" data-slide-index="12" aria-label="Go to slide 13"></button><button type="button" class="nav-dot" data-slide-index="13" aria-label="Go to slide 14"></button><button type="button" class="nav-dot" data-slide-index="14" aria-label="Go to slide 15"></button><button type="button" class="nav-dot" data-slide-index="15" aria-label="Go to slide 16"></button></div>
+    <div class="slide-hint">Arrows / Space / Home / End / [N] / [F]</div>
+  </nav>
+
+  <script>
+(() => {
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const dots = Array.from(document.querySelectorAll('.nav-dot'));
+  const progressBar = document.getElementById('progressBar');
+  const slideCounter = document.getElementById('slideCounter');
+  const notesDrawer = document.getElementById('notesDrawer');
+  const notesBtn = document.getElementById('notesBtn');
+  const notesTitle = document.getElementById('notesTitle');
+  const notesBody = document.getElementById('notesBody');
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const fullscreenBtn = document.getElementById('fullscreenBtn');
+  const closeNotesBtn = document.getElementById('closeNotesBtn');
+
+  const total = slides.length || 16;
+  const padWidth = Math.max(2, String(total).length);
+  let currentIndex = 0;
+  let notesOpen = false;
+  let touchStartX = 0;
+  let touchStartY = 0;
+
+  const formatCounter = (idx) => {
+    const cur = String(idx + 1).padStart(padWidth, '0');
+    const max = String(total).padStart(padWidth, '0');
+    return cur + ' / ' + max;
+  };
+
+  const renderState = () => {
+    slides.forEach((slideEl, idx) => {
+      const isActive = idx === currentIndex;
+      slideEl.classList.toggle('active', isActive);
+      slideEl.setAttribute('aria-hidden', isActive ? 'false' : 'true');
+    });
+
+    dots.forEach((dot, idx) => {
+      const isActive = idx === currentIndex;
+      dot.classList.toggle('active', isActive);
+      dot.setAttribute('aria-current', isActive ? 'step' : 'false');
+    });
+
+    if (progressBar) {
+      const pct = total > 0 ? ((currentIndex + 1) / total) * 100 : 100;
+      progressBar.style.width = pct.toFixed(2) + '%';
+    }
+
+    if (slideCounter) {
+      slideCounter.textContent = formatCounter(currentIndex);
+    }
+
+    const activeSlide = slides[currentIndex];
+    if (activeSlide && notesBody && notesTitle) {
+      const noteText = activeSlide.getAttribute('data-notes') || '';
+      const slideLabel = activeSlide.getAttribute('data-title') || ('Slide ' + (currentIndex + 1));
+      notesTitle.textContent = 'Speaker Notes - ' + formatCounter(currentIndex) + ' (' + slideLabel + ')';
+      notesBody.textContent = noteText;
+    }
+
+    if (prevBtn) {
+      prevBtn.disabled = currentIndex === 0;
+    }
+    if (nextBtn) {
+      nextBtn.disabled = currentIndex >= total - 1;
+    }
+  };
+
+  const goToSlide = (targetIndex) => {
+    if (total === 0) return;
+    const clamped = Math.max(0, Math.min(total - 1, targetIndex));
+    if (clamped !== currentIndex) {
+      currentIndex = clamped;
+      renderState();
+    }
+  };
+
+  const nextSlide = () => goToSlide(currentIndex + 1);
+  const prevSlide = () => goToSlide(currentIndex - 1);
+
+  const toggleNotes = (forceState) => {
+    notesOpen = typeof forceState === 'boolean' ? forceState : !notesOpen;
+    if (notesDrawer) {
+      notesDrawer.classList.toggle('open', notesOpen);
+    }
+    if (notesBtn) {
+      notesBtn.classList.toggle('is-active', notesOpen);
+      notesBtn.setAttribute('aria-expanded', notesOpen ? 'true' : 'false');
+    }
+  };
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => undefined);
+    } else {
+      document.exitFullscreen?.().catch(() => undefined);
+    }
+  };
+
+  if (prevBtn) prevBtn.addEventListener('click', prevSlide);
+  if (nextBtn) nextBtn.addEventListener('click', nextSlide);
+  if (notesBtn) notesBtn.addEventListener('click', () => toggleNotes());
+  if (closeNotesBtn) closeNotesBtn.addEventListener('click', () => toggleNotes(false));
+  if (fullscreenBtn) fullscreenBtn.addEventListener('click', toggleFullscreen);
+
+  dots.forEach((dot) => {
+    dot.addEventListener('click', () => {
+      const raw = dot.getAttribute('data-slide-index');
+      const idx = raw ? Number.parseInt(raw, 10) : 0;
+      if (!Number.isNaN(idx)) {
+        goToSlide(idx);
+      }
+    });
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+      return;
+    }
+
+    if (event.key === 'ArrowRight' || event.key === ' ' || event.key === 'PageDown') {
+      event.preventDefault();
+      nextSlide();
+    } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
+      event.preventDefault();
+      prevSlide();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      goToSlide(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      goToSlide(total - 1);
+    } else if (event.key === 'n' || event.key === 'N') {
+      event.preventDefault();
+      toggleNotes();
+    } else if (event.key === 'f' || event.key === 'F') {
+      event.preventDefault();
+      toggleFullscreen();
+    } else if (event.key === 'Escape') {
+      if (notesOpen) {
+        event.preventDefault();
+        toggleNotes(false);
+      }
+    }
+  });
+
+  document.addEventListener('touchstart', (event) => {
+    if (event.changedTouches && event.changedTouches.length > 0) {
+      touchStartX = event.changedTouches[0].clientX;
+      touchStartY = event.changedTouches[0].clientY;
+    }
+  }, { passive: true });
+
+  document.addEventListener('touchend', (event) => {
+    if (!event.changedTouches || event.changedTouches.length === 0) return;
+    const dx = event.changedTouches[0].clientX - touchStartX;
+    const dy = event.changedTouches[0].clientY - touchStartY;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
+      if (dx < 0) {
+        nextSlide();
+      } else {
+        prevSlide();
+      }
+    }
+  }, { passive: true });
+
+  renderState();
+})();
+  </script>
+</body>
+</html>

@@ -4,7 +4,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import AdmZip from 'adm-zip';
-import { ExtractedPackage, FileManifestItem, NodeStatus } from '../../shared/types.js';
+import { ExtractedPackage, FileManifestItem, NodeStatus, TelemetryPayload, TelemetryType } from '../../shared/types.js';
+import { validateZipUploadLimit } from '../../shared/file-categories.js';
+import {
+  assertSafeFsPath,
+  assertSafeJobId,
+  collectDirectoryFiles,
+  extractArchiveSafelyAsync,
+  getErrnoCode,
+  getErrorMessage,
+  resolveJobsBaseDir,
+  resolveSafeJobDir,
+  sendWorkerTelemetry,
+} from '../shared/runtime-helpers.js';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 5051;
@@ -14,21 +26,45 @@ let currentNodeStatus: NodeStatus = 'idle';
 let currentActiveJob: string | null = null;
 const startTime = Date.now();
 
+app.use((req, res, next) => {
+  req.setTimeout(0);
+  res.setTimeout(0);
+  next();
+});
 app.use(cors());
 app.use(express.json({ limit: '100mb' }));
 app.use(express.urlencoded({ extended: true, limit: '100mb' }));
 
-async function sendTelemetry(type: string, data: any) {
-  try {
-    await fetch(`${ORCHESTRATOR_URL}/api/telemetry`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type, data, timestamp: Date.now(), source: 'WORKER_1' }),
-    });
-  } catch {
-    // Non-blocking if orchestrator is starting up
+const sendTelemetry = (type: TelemetryType, data: TelemetryPayload): Promise<void> =>
+  sendWorkerTelemetry(ORCHESTRATOR_URL, 'WORKER_1', type, data);
+
+const FULL_HASH_THRESHOLD_BYTES = 512 * 1024;
+const SAMPLE_WINDOW_BYTES = 64 * 1024;
+
+const computeIntegrityDigest = async (fullPath: string, sizeBytes: number): Promise<string> => {
+  const hash = crypto.createHash('sha256');
+  if (sizeBytes <= FULL_HASH_THRESHOLD_BYTES) {
+    const data = await fs.promises.readFile(fullPath);
+    hash.update(data);
+    return hash.digest('hex');
   }
-}
+
+  const handle = await fs.promises.open(fullPath, 'r');
+  try {
+    const headBuffer = Buffer.allocUnsafe(SAMPLE_WINDOW_BYTES);
+    const tailBuffer = Buffer.allocUnsafe(SAMPLE_WINDOW_BYTES);
+    const headRead = await handle.read(headBuffer, 0, SAMPLE_WINDOW_BYTES, 0);
+    const tailOffset = Math.max(0, sizeBytes - SAMPLE_WINDOW_BYTES);
+    const tailRead = await handle.read(tailBuffer, 0, SAMPLE_WINDOW_BYTES, tailOffset);
+
+    hash.update(headBuffer.subarray(0, headRead.bytesRead));
+    hash.update(tailBuffer.subarray(0, tailRead.bytesRead));
+    hash.update(`|size:${sizeBytes}`);
+    return hash.digest('hex');
+  } finally {
+    await handle.close();
+  }
+};
 
 app.get('/health', (req, res) => {
   const mem = process.memoryUsage();
@@ -44,140 +80,127 @@ app.get('/health', (req, res) => {
 });
 
 app.post('/process', async (req, res) => {
-  const { jobId, zipBase64, zipFilePath, originalFileName = 'upload.zip', speedMultiplier = 1 } = req.body;
+  const body = (req.body ?? {}) as {
+    jobId?: unknown;
+    zipBase64?: unknown;
+    zipFilePath?: unknown;
+    zipFilePaths?: unknown;
+    originalFileName?: unknown;
+    speedMultiplier?: unknown;
+  };
 
-  if (!jobId) {
-    return res.status(400).json({ error: 'Missing jobId parameter' });
+  let safeJobId: string;
+  try {
+    safeJobId = assertSafeJobId(body.jobId);
+  } catch (err: unknown) {
+    return res.status(400).json({ error: getErrorMessage(err) });
   }
 
+  const originalFileName =
+    typeof body.originalFileName === 'string' && body.originalFileName.trim().length > 0
+      ? body.originalFileName
+      : 'upload.zip';
+  const speedMultiplier =
+    typeof body.speedMultiplier === 'number' && Number.isFinite(body.speedMultiplier) && body.speedMultiplier > 0
+      ? body.speedMultiplier
+      : 1;
+
   currentNodeStatus = 'processing';
-  currentActiveJob = jobId;
+  currentActiveJob = safeJobId;
 
   await sendTelemetry('NODE_STATUS_CHANGE', {
     nodeId: 'worker1',
     status: 'processing',
-    message: `Worker 1 started unpackaging and SHA-256 auditing for job ${jobId}`,
+    message: `Worker 1 started unpackaging and SHA-256 auditing for job ${safeJobId}`,
   });
 
   const baseDelay = Math.max(200, Math.floor(1200 / speedMultiplier));
 
   try {
-    const jobDir = path.resolve(process.cwd(), 'temp', 'jobs', jobId);
+    const jobDir = resolveSafeJobDir(resolveJobsBaseDir(), safeJobId);
     const extractDir = path.join(jobDir, 'extracted');
-    fs.mkdirSync(extractDir, { recursive: true });
 
     let totalSizeBytes = 0;
-    let extracted = false;
 
-    // Helper: compute SHA-256 using 64KB stream chunks (zero-OOM on multi-gigabyte files)
-    const hashFileStream = (filePath: string): Promise<string> => {
-      return new Promise((resolve, reject) => {
-        const hash = crypto.createHash('sha256');
-        const stream = fs.createReadStream(filePath);
-        stream.on('data', (chunk) => hash.update(chunk));
-        stream.on('end', () => resolve(hash.digest('hex')));
-        stream.on('error', reject);
-      });
-    };
+    const rawCandidates: unknown[] =
+      Array.isArray(body.zipFilePaths) && body.zipFilePaths.length > 0
+        ? body.zipFilePaths
+        : typeof body.zipFilePath === 'string' && body.zipFilePath.trim().length > 0
+        ? [body.zipFilePath]
+        : [];
 
-    // Helper: recursively collect extracted files
-    const walkDir = (dir: string, baseDir: string = dir): string[] => {
-      let results: string[] = [];
-      const list = fs.readdirSync(dir);
-      for (const item of list) {
-        const fullPath = path.join(dir, item);
-        const stat = fs.statSync(fullPath);
-        if (stat.isDirectory()) {
-          results = results.concat(walkDir(fullPath, baseDir));
-        } else {
-          results.push(path.relative(baseDir, fullPath).replace(/\\/g, '/'));
+    if (rawCandidates.length > 0) {
+      const archiveEntries: Array<{ path: string; size: number }> = [];
+      for (const candidate of rawCandidates) {
+        const safeArchivePath = assertSafeFsPath(candidate, 'zipFilePath');
+        if (!fs.existsSync(safeArchivePath)) {
+          throw new Error(`Archive file not found: ${path.basename(safeArchivePath)}`);
         }
-      }
-      return results;
-    };
-
-    if (zipFilePath && fs.existsSync(zipFilePath)) {
-      const stat = fs.statSync(zipFilePath);
-      totalSizeBytes = stat.size;
-
-      const isNonZip = /\.(rar|tar|gz|7z)$/i.test(zipFilePath);
-
-      // Primary: Windows native bsdtar (supports zip, rar, tar, gz, 7z up to 10GB+)
-      if (process.platform === 'win32') {
-        try {
-          const { execSync } = await import('node:child_process');
-          execSync(`tar -xf "${zipFilePath}" -C "${extractDir}"`, { stdio: 'ignore', timeout: 600000 });
-        } catch {
-          // tar can exit with 1 on non-fatal warnings (e.g. invalid date attributes in extra fields)
-          // Always verify if files were actually extracted before giving up!
+        const stat = fs.statSync(safeArchivePath);
+        if (!stat.isFile()) {
+          throw new Error(`Archive path is not a file: ${path.basename(safeArchivePath)}`);
         }
-        if (fs.existsSync(extractDir) && fs.readdirSync(extractDir).length > 0) {
-          extracted = true;
-        }
+        archiveEntries.push({ path: safeArchivePath, size: stat.size });
+        totalSizeBytes += stat.size;
       }
 
-      // Secondary fallback for .zip archives (up to 10GB+): .NET ZipFile (bypasses 2GB Expand-Archive limit)
-      if (!extracted && !isNonZip && process.platform === 'win32') {
-        try {
-          const { execSync } = await import('node:child_process');
-          const escapedZip = zipFilePath.replace(/'/g, "''");
-          const escapedExtract = extractDir.replace(/'/g, "''");
-          execSync(
-            `powershell -NoProfile -Command "[System.Reflection.Assembly]::LoadWithPartialName('System.IO.Compression.FileSystem') | Out-Null; [System.IO.Compression.ZipFile]::ExtractToDirectory('${escapedZip}', '${escapedExtract}')"`,
-            { stdio: 'ignore', timeout: 600000 }
+      const limitCheck = validateZipUploadLimit(totalSizeBytes);
+      if (!limitCheck.valid) {
+        currentNodeStatus = 'error';
+        currentActiveJob = null;
+        await sendTelemetry('NODE_STATUS_CHANGE', {
+          nodeId: 'worker1',
+          status: 'error',
+          message: `Worker 1 rejected upload exceeding limit: ${limitCheck.error ?? 'Limit exceeded'}`,
+        });
+        return res.status(413).json({ success: false, error: limitCheck.error });
+      }
+
+      fs.mkdirSync(extractDir, { recursive: true });
+
+      for (const entry of archiveEntries) {
+        const extracted = await extractArchiveSafelyAsync(entry.path, extractDir, entry.size);
+        if (!extracted) {
+          throw new Error(
+            `Failed to extract archive "${path.basename(entry.path)}" (${(entry.size / 1024 / 1024).toFixed(2)} MB). Please verify archive integrity or format.`,
           );
-          if (fs.existsSync(extractDir) && fs.readdirSync(extractDir).length > 0) {
-            extracted = true;
-          }
-        } catch (err) {
-          console.warn('PowerShell .NET ZipFile fallback error:', err);
         }
       }
-
-      // Tertiary fallback: AdmZip ONLY for small files (<= 50MB) to prevent V8 buffer memory crashes
-      if (!extracted && stat.size <= 50 * 1024 * 1024) {
-        try {
-          const zip = new AdmZip(zipFilePath);
-          zip.extractAllTo(extractDir, true);
-          extracted = true;
-        } catch (err) {
-          console.warn('AdmZip fallback error:', err);
-        }
-      }
-
-      if (!extracted) {
-        throw new Error(`Failed to extract archive "${path.basename(zipFilePath)}" (${(stat.size / 1024 / 1024).toFixed(2)} MB). Please verify archive integrity or format.`);
-      }
-    } else if (zipBase64) {
-      const zipBuffer = Buffer.from(zipBase64, 'base64');
+    } else if (typeof body.zipBase64 === 'string' && body.zipBase64.length > 0) {
+      const zipBuffer = Buffer.from(body.zipBase64, 'base64');
       totalSizeBytes = zipBuffer.length;
+
+      const limitCheck = validateZipUploadLimit(totalSizeBytes);
+      if (!limitCheck.valid) {
+        currentNodeStatus = 'error';
+        currentActiveJob = null;
+        return res.status(413).json({ success: false, error: limitCheck.error });
+      }
+
+      fs.mkdirSync(extractDir, { recursive: true });
       const zip = new AdmZip(zipBuffer);
       zip.extractAllTo(extractDir, true);
-      extracted = true;
     } else {
       throw new Error('No valid ZIP payload or zipFilePath provided');
     }
 
     await new Promise((r) => setTimeout(r, baseDelay));
 
-    // Audit and hash all extracted files via concurrent 16-worker stream pool
-    const relativePaths = walkDir(extractDir);
+    // Audit and hash all extracted files via concurrent 64-worker pool (no truncation)
+    const collectedFiles = collectDirectoryFiles(extractDir);
     const manifestItems: FileManifestItem[] = [];
 
-    // For deep archives with 20,000+ files, prioritize deliverables and process in batches of 16
-    const pathsToProcess = relativePaths.slice(0, 5000);
-    const BATCH_SIZE = 16;
-    for (let i = 0; i < pathsToProcess.length; i += BATCH_SIZE) {
-      const slice = pathsToProcess.slice(i, i + BATCH_SIZE);
+    const BATCH_SIZE = 64;
+    for (let i = 0; i < collectedFiles.length; i += BATCH_SIZE) {
+      const slice = collectedFiles.slice(i, i + BATCH_SIZE);
       const items = await Promise.all(
-        slice.map(async (relPath) => {
+        slice.map(async (file): Promise<FileManifestItem | null> => {
           try {
-            const fullPath = path.join(extractDir, relPath);
-            const stat = fs.statSync(fullPath);
-            const hash = await hashFileStream(fullPath);
-            const ext = path.extname(relPath).toLowerCase().replace('.', '') || 'bin';
+            const stat = await fs.promises.stat(file.fullPath);
+            const hash = await computeIntegrityDigest(file.fullPath, stat.size);
+            const ext = path.extname(file.relPosix).toLowerCase().replace('.', '') || 'bin';
             return {
-              name: relPath,
+              name: file.relPosix,
               size: stat.size,
               checksum: hash.slice(0, 16),
               type: ext,
@@ -185,7 +208,7 @@ app.post('/process', async (req, res) => {
           } catch {
             return null;
           }
-        })
+        }),
       );
       for (const item of items) {
         if (item) manifestItems.push(item);
@@ -195,7 +218,7 @@ app.post('/process', async (req, res) => {
     await new Promise((r) => setTimeout(r, baseDelay));
 
     const result: ExtractedPackage = {
-      jobId,
+      jobId: safeJobId,
       originalFileName,
       originalSizeBytes: totalSizeBytes,
       totalFiles: manifestItems.length,
@@ -215,17 +238,18 @@ app.post('/process', async (req, res) => {
     });
 
     return res.json({ success: true, data: result });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const errMsg = getErrorMessage(error);
     currentNodeStatus = 'error';
     currentActiveJob = null;
 
     await sendTelemetry('NODE_STATUS_CHANGE', {
       nodeId: 'worker1',
       status: 'error',
-      message: `Worker 1 extraction failed: ${error.message}`,
+      message: `Worker 1 extraction failed: ${errMsg}`,
     });
 
-    return res.status(500).json({ success: false, error: error.message });
+    return res.status(500).json({ success: false, error: errMsg });
   }
 });
 
@@ -233,8 +257,11 @@ if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
   const server = app.listen(PORT, () => {
     console.log(`[Worker 1: Extractor] Running as isolated process on port ${PORT}`);
   });
-  server.on('error', (err: any) => {
-    if (err.code === 'EADDRINUSE') {
+  server.requestTimeout = 0;
+  server.headersTimeout = 0;
+  server.timeout = 0;
+  server.on('error', (err: unknown) => {
+    if (getErrnoCode(err) === 'EADDRINUSE') {
       console.warn(`[Worker 1: Extractor] Port ${PORT} is in use; connected to active cluster node.`);
     } else {
       console.error('[Worker 1: Extractor] Server error:', err);

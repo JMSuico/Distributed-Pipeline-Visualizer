@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { BootLogoSplash, type BootSplashPhase } from './components/BootLogoSplash.js';
 import { TopHeader } from './components/TopHeader.js';
 import { ControlBar } from './components/ControlBar.js';
 import { PipelineCanvas } from './components/PipelineCanvas.js';
@@ -6,19 +7,76 @@ import { ResultsBanner } from './components/ResultsBanner.js';
 import { TelemetryConsole, TelemetryLog } from './components/TelemetryConsole.js';
 import { DefenseCheatsheet } from './components/DefenseCheatsheet.js';
 import { ChunksInspectorModal } from './components/ChunksInspectorModal.js';
-import { ChunkRow, PackagedResult, TelemetryMessage, WorkerHeartbeat } from '../shared/types.js';
+import type {
+  ChunkRow,
+  PackagedResult,
+  PipelineJobRequest,
+  StagedUploadPayload,
+  TelemetryMessage,
+  UploadStreamResponse,
+  WorkerHeartbeat,
+} from '../shared/types.js';
 import {
   analyzeFileNames,
   extractZipFileNames,
-  ZipAnalysisResult,
-  calculateL1Clones,
-  calculateL2Clones,
-  calculateL3Clones,
-  OutputMode,
+  type ZipAnalysisResult,
+  type OutputMode,
+  validateZipUploadLimit,
+  MAX_TOTAL_ZIP_SIZE_BYTES,
+  formatFileSize,
 } from '../shared/file-categories.js';
 
 const ORCHESTRATOR_HTTP = 'http://localhost:5050';
 const ORCHESTRATOR_WS = 'ws://localhost:5050';
+const DEFAULT_DEMO_SIZE_BYTES = 10 * 1024 * 1024;
+
+function uploadBrowserFilesWithProgress(
+  files: File[],
+  url: string,
+  onProgress: (loadedBytes: number, totalBytes: number, pct: number) => void,
+): Promise<UploadStreamResponse> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+    xhr.timeout = 0;
+
+    const totalHint = files.reduce((sum, file) => sum + file.size, 0);
+
+    xhr.upload.onprogress = (event: ProgressEvent) => {
+      const total = event.lengthComputable && event.total > 0 ? event.total : totalHint;
+      const loaded = total > 0 ? Math.min(event.loaded, total) : event.loaded;
+      const pct = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0;
+      onProgress(loaded, total, pct);
+    };
+
+    xhr.onload = () => {
+      try {
+        const parsed = JSON.parse(xhr.responseText) as UploadStreamResponse;
+        if (xhr.status >= 200 && xhr.status < 300 && parsed.success) {
+          resolve(parsed);
+        } else {
+          reject(new Error(parsed.error || `Upload failed with HTTP ${xhr.status}`));
+        }
+      } catch {
+        reject(new Error(`Invalid upload response (HTTP ${xhr.status})`));
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new Error('Network error while streaming archive upload.'));
+    };
+
+    xhr.onabort = () => {
+      reject(new Error('Streaming archive upload aborted.'));
+    };
+
+    const formData = new FormData();
+    for (const file of files) {
+      formData.append('files', file, file.name);
+    }
+    xhr.send(formData);
+  });
+}
 
 function formatLogTime(): string {
   const d = new Date();
@@ -26,6 +84,29 @@ function formatLogTime(): string {
 }
 
 export const App: React.FC = () => {
+  // Opening Boot Logo Sequence
+  const [bootPhase, setBootPhase] = useState<BootSplashPhase>('entering');
+
+  const dismissBootSplash = useCallback(() => {
+    setBootPhase((prev) => (prev === 'entering' ? 'exiting' : prev));
+  }, []);
+
+  useEffect(() => {
+    if (bootPhase === 'entering') {
+      const exitTimer = setTimeout(() => {
+        setBootPhase('exiting');
+      }, 1850);
+      return () => clearTimeout(exitTimer);
+    }
+    if (bootPhase === 'exiting') {
+      const doneTimer = setTimeout(() => {
+        setBootPhase('done');
+      }, 700);
+      return () => clearTimeout(doneTimer);
+    }
+    return undefined;
+  }, [bootPhase]);
+
   // Cluster & Node Health
   const [hubOnline, setHubOnline] = useState(true);
   const [w1Online, setW1Online] = useState(true);
@@ -43,8 +124,9 @@ export const App: React.FC = () => {
 
   // File Payload State
   const [selectedFileName, setSelectedFileName] = useState('demo-payload-10mb.zip');
+  const [selectedFileSizeBytes, setSelectedFileSizeBytes] = useState<number>(DEFAULT_DEMO_SIZE_BYTES);
   const [selectedFileSizeMb, setSelectedFileSizeMb] = useState('10.00');
-  const [selectedFilePayload, setSelectedFilePayload] = useState<{ base64?: string; filePath?: string } | null>(null);
+  const [selectedFilePayload, setSelectedFilePayload] = useState<StagedUploadPayload | null>(null);
   const [currentJobId, setCurrentJobId] = useState<string | null>(null);
   const [uploadLimitError, setUploadLimitError] = useState<string | null>(null);
 
@@ -140,7 +222,7 @@ export const App: React.FC = () => {
     }
   });
 
-  const [activeModalStage, setActiveModalStage] = useState<'IDLE' | 'L0' | 'CH01' | 'L1' | 'CH12' | 'L2' | 'CH23' | 'L3'>('IDLE');
+  const [activeModalStage, setActiveModalStage] = useState<'IDLE' | 'L0' | 'CH01' | 'L1' | 'CH12' | 'L2' | 'CH23' | 'L3' | 'CH34'>('IDLE');
   const [activeModalProgress, setActiveModalProgress] = useState(0);
   const [realChunks, setRealChunks] = useState<ChunkRow[]>([]);
 
@@ -216,11 +298,12 @@ export const App: React.FC = () => {
         ws.onmessage = (event) => {
           if (!isSubscribed) return;
           try {
-            const msg: TelemetryMessage = JSON.parse(event.data);
-            if (msg.type === 'CONSOLE_LOG' && msg.data) {
-              addLog(msg.data.source || 'SYSTEM', (msg.data.level || 'INFO').toUpperCase(), msg.data.message);
+            const msg = JSON.parse(event.data) as TelemetryMessage;
+            if (msg.type === 'CONSOLE_LOG' && msg.data && !Array.isArray(msg.data)) {
+              const logMsg = msg.data;
+              addLog(logMsg.source || 'SYSTEM', (logMsg.level || 'INFO').toUpperCase(), logMsg.message || '');
             } else if (msg.type === 'HEARTBEAT_BATCH' && Array.isArray(msg.data)) {
-              const heartbeats: WorkerHeartbeat[] = msg.data;
+              const heartbeats = msg.data as WorkerHeartbeat[];
               const w1 = heartbeats.find((h) => h.port === 5051);
               const w2 = heartbeats.find((h) => h.port === 5052);
               const w3 = heartbeats.find((h) => h.port === 5053);
@@ -230,8 +313,8 @@ export const App: React.FC = () => {
                 setW2Status(w2.status === 'error' ? 'DEGRADED' : w2.status === 'offline' ? 'OFFLINE' : 'ONLINE');
               }
               if (w3) setW3Online(w3.status !== 'offline');
-            } else if ((msg.type === 'CONNECTOR_STATUS_CHANGE' || msg.type === 'CONNECTOR_UPDATE') && msg.data) {
-              const id = (msg.data.connectorId || msg.data.id || '') as string;
+            } else if ((msg.type === 'CONNECTOR_STATUS_CHANGE' || msg.type === 'CONNECTOR_UPDATE') && msg.data && !Array.isArray(msg.data)) {
+              const id = msg.data.connectorId || msg.data.id || '';
               const state = msg.data.state;
               const isAct = state === 'active';
               const isErr = state === 'error';
@@ -247,8 +330,8 @@ export const App: React.FC = () => {
               } else if (id === 'connector-w3-output') {
                 setChannel34Active(isAct);
               }
-            } else if ((msg.type === 'NODE_STATUS_CHANGE' || msg.type === 'NODE_UPDATE') && msg.data) {
-              const id = (msg.data.nodeId || msg.data.id || '') as string;
+            } else if ((msg.type === 'NODE_STATUS_CHANGE' || msg.type === 'NODE_UPDATE') && msg.data && !Array.isArray(msg.data)) {
+              const id = msg.data.nodeId || msg.data.id || '';
               const status = msg.data.status;
               if (id === 'worker1' || id === 'worker1a') {
                 setLayer1aState((prev) => ({
@@ -306,8 +389,8 @@ export const App: React.FC = () => {
                 }));
                 if (status === 'completed') setLayer3Complete(true);
               }
-            } else if (msg.type === 'STAGE_PROGRESS' && msg.data) {
-              const { stage, progress, metricText } = msg.data;
+            } else if (msg.type === 'STAGE_PROGRESS' && msg.data && !Array.isArray(msg.data)) {
+              const { stage, progress = 0, metricText } = msg.data;
               if (stage) setActiveModalStage(stage);
               if (typeof progress === 'number') setActiveModalProgress(progress);
 
@@ -383,9 +466,9 @@ export const App: React.FC = () => {
                 setLayer3Complete(true);
               }
             } else if (msg.type === 'CHUNK_UPDATE' && Array.isArray(msg.data)) {
-              setRealChunks(msg.data);
-            } else if (msg.type === 'JOB_COMPLETED' && msg.data) {
-              const res: PackagedResult = msg.data;
+              setRealChunks(msg.data as ChunkRow[]);
+            } else if (msg.type === 'JOB_COMPLETED' && msg.data && !Array.isArray(msg.data)) {
+              const res = msg.data as unknown as PackagedResult;
               setLayer0Complete(true);
               setLayer1Complete(true);
               setLayer2Complete(true);
@@ -424,20 +507,23 @@ export const App: React.FC = () => {
                 'SUCCESS',
                 `Pipeline execution finished in ${(res.elapsedMs / 1000).toFixed(2)} seconds. Output artifacts ready for export.`
               );
-            } else if (msg.type === 'JOB_FAILED' && msg.data) {
+            } else if (msg.type === 'JOB_FAILED' && msg.data && !Array.isArray(msg.data)) {
               setChannel01Active(false);
               setChannel12Active(false);
               setChannel23Active(false);
               setChannel34Active(false);
               setIsRunning(false);
               setHasRun(true);
+              setCurrentJobId(null);
+              setExportState('IDLE');
 
+              const errDetail = msg.data.error || 'Unknown cluster failure';
               if (failureInjected) {
                 setBannerStatus('RECOVERED');
-                addLog('SYSTEM', 'WARN', `Circuit breaker isolated failure: ${msg.data.error}`);
+                addLog('SYSTEM', 'WARN', `Circuit breaker isolated failure: ${errDetail}`);
               } else {
                 setBannerStatus('AWAITING');
-                addLog('SYSTEM', 'ERROR', `Pipeline execution aborted: ${msg.data.error}`);
+                addLog('SYSTEM', 'ERROR', `Pipeline execution aborted: ${errDetail}`);
               }
             }
           } catch {
@@ -472,6 +558,7 @@ export const App: React.FC = () => {
   const handleReset = useCallback(() => {
     setIsRunning(false);
     setHasRun(false);
+    setCurrentJobId(null);
     setBannerStatus('AWAITING');
 
     setLayer0State({
@@ -555,9 +642,42 @@ export const App: React.FC = () => {
     }
   };
 
+  const applyAnalysisScaling = useCallback(
+    (analysis: ZipAnalysisResult, label: string) => {
+      setL1CloneCount(analysis.l1Clones);
+      setL2CloneCount(analysis.l2Clones);
+      setL3CloneCount(analysis.l3Clones);
+      addLog(
+        'ORCH',
+        'SUCCESS',
+        `[AUTOSCALER] Analyzed ${label}: ${analysis.totalFiles} files across ${analysis.distinctCategoriesCount} format categories (${analysis.categories.join(', ')}). Dynamically deployed L1 (${analysis.l1Clones} Clones) -> L2 (${analysis.l2Clones} Clones) -> L3 (${analysis.l3Clones} Clones).`
+      );
+    },
+    [addLog],
+  );
+
+  const inspectZipPath = useCallback(
+    (zipFilePath: string, zipFilePaths?: string[]) => {
+      fetch(`${ORCHESTRATOR_HTTP}/api/inspect-zip`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ zipFilePath, zipFilePaths }),
+      })
+        .then((r) => r.json())
+        .then((data: { success?: boolean; analysis?: ZipAnalysisResult }) => {
+          if (data.success && data.analysis) {
+            applyAnalysisScaling(data.analysis, '10GB-capable payload');
+          }
+        })
+        .catch(() => {});
+    },
+    [applyAnalysisScaling],
+  );
+
   // Sample Generator
   const handleGenerateSample = async () => {
     try {
+      setUploadLimitError(null);
       addLog('SYSTEM', 'INFO', 'Generating authentic 10MB multi-format ZIP payload on cluster...');
       const resp = await fetch(`${ORCHESTRATOR_HTTP}/api/generate-sample-zip`, {
         method: 'POST',
@@ -566,9 +686,19 @@ export const App: React.FC = () => {
       });
       if (resp.ok) {
         const data = await resp.json();
+        const sampleBytes =
+          typeof data.sizeBytes === 'number' && data.sizeBytes > 0
+            ? data.sizeBytes
+            : DEFAULT_DEMO_SIZE_BYTES;
         setSelectedFileName(data.fileName);
+        setSelectedFileSizeBytes(sampleBytes);
         setSelectedFileSizeMb(data.sizeMb);
-        setSelectedFilePayload({ filePath: data.filePath });
+        setSelectedFilePayload({
+          filePath: data.filePath,
+          filePaths: data.filePath ? [data.filePath] : undefined,
+          fileName: data.fileName,
+          sizeBytes: sampleBytes,
+        });
         if (data.l1Clones && data.l2Clones && data.l3Clones) {
           setL1CloneCount(data.l1Clones);
           setL2CloneCount(data.l2Clones);
@@ -581,7 +711,9 @@ export const App: React.FC = () => {
         );
       } else {
         setSelectedFileName('demo-payload-10mb.zip');
+        setSelectedFileSizeBytes(DEFAULT_DEMO_SIZE_BYTES);
         setSelectedFileSizeMb('10.00');
+        setSelectedFilePayload(null);
         setL1CloneCount(4);
         setL2CloneCount(6);
         setL3CloneCount(6);
@@ -589,7 +721,9 @@ export const App: React.FC = () => {
       }
     } catch {
       setSelectedFileName('demo-payload-10mb.zip');
+      setSelectedFileSizeBytes(DEFAULT_DEMO_SIZE_BYTES);
       setSelectedFileSizeMb('10.00');
+      setSelectedFilePayload(null);
       setL1CloneCount(4);
       setL2CloneCount(6);
       setL3CloneCount(6);
@@ -598,127 +732,198 @@ export const App: React.FC = () => {
   };
 
   // Execution Flow
-  const handleStart = async (customPayload?: {
-    base64?: string;
-    filePath?: string;
-    fileName?: string;
-    sizeBytes?: number;
-    analysis?: ZipAnalysisResult;
-  }) => {
+  const handleStart = async (customPayload?: StagedUploadPayload) => {
     if (isRunning) return;
+
+    const activeSource: StagedUploadPayload | null = customPayload ?? selectedFilePayload;
+    const fileName = customPayload?.fileName || selectedFileName;
+    const effectiveSizeBytes =
+      typeof customPayload?.sizeBytes === 'number'
+        ? customPayload.sizeBytes
+        : selectedFileSizeBytes;
+
+    const limitCheck = validateZipUploadLimit(effectiveSizeBytes);
+    if (!limitCheck.valid) {
+      const errMsg =
+        limitCheck.error ||
+        `File size limit exceeded: Maximum allowed limit is ${formatFileSize(MAX_TOTAL_ZIP_SIZE_BYTES)}.`;
+      setUploadLimitError(errMsg);
+      addLog('ORCH', 'ERROR', errMsg);
+      return;
+    }
+    setUploadLimitError(null);
 
     handleReset();
     setIsRunning(true);
     setBannerStatus('RUNNING');
 
-    const fileName = customPayload?.fileName || selectedFileName;
-    const sizeMb = customPayload?.sizeBytes
-      ? (customPayload.sizeBytes / 1024 / 1024).toFixed(2)
-      : selectedFileSizeMb;
-
+    let finalSizeBytes = effectiveSizeBytes;
+    const sizeMb = (finalSizeBytes / 1024 / 1024).toFixed(2);
     setSelectedFileName(fileName);
+    setSelectedFileSizeBytes(finalSizeBytes);
     setSelectedFileSizeMb(sizeMb);
 
-    // Zero-RAM 10GB-Capable Native Ingestion Logging
-    if (customPayload?.filePath) {
-      const formattedSize = parseFloat(sizeMb) >= 1024
-        ? `${(parseFloat(sizeMb) / 1024).toFixed(2)} GB`
-        : `${sizeMb} MB`;
+    let payloadPath = activeSource?.filePath;
+    let payloadPaths =
+      activeSource?.filePaths && activeSource.filePaths.length > 0
+        ? activeSource.filePaths
+        : payloadPath
+          ? [payloadPath]
+          : undefined;
+    if (!payloadPath && payloadPaths && payloadPaths.length > 0) {
+      payloadPath = payloadPaths[0];
+    }
+    const payloadBase64 = activeSource?.base64;
+    const payloadFiles = activeSource?.files;
+    let effectiveAnalysis = activeSource?.analysis;
+
+    // Browser runtime zero-RAM chunked upload when File handles are staged without disk paths
+    if (
+      payloadFiles &&
+      payloadFiles.length > 0 &&
+      !payloadPath &&
+      (!payloadPaths || payloadPaths.length === 0)
+    ) {
+      addLog(
+        'ORCH',
+        'INFO',
+        `[INGESTION] Starting zero-RAM streaming upload for "${fileName}" (${formatFileSize(effectiveSizeBytes)})...`
+      );
+      setLayer0State({
+        statusText: 'UPLOADING',
+        metricText: `0 B / ${formatFileSize(effectiveSizeBytes)} (0%)`,
+        isProcessing: true,
+        isBuffered: false,
+      });
+
+      try {
+        const uploadRes = await uploadBrowserFilesWithProgress(
+          payloadFiles,
+          `${ORCHESTRATOR_HTTP}/api/upload`,
+          (loadedBytes, totalBytes, pct) => {
+            setLayer0State({
+              statusText: 'UPLOADING',
+              metricText: `${formatFileSize(loadedBytes)} / ${formatFileSize(totalBytes)} (${pct}%)`,
+              isProcessing: true,
+              isBuffered: false,
+            });
+          },
+        );
+
+        payloadPaths = uploadRes.filePaths;
+        payloadPath = uploadRes.primaryFilePath || uploadRes.filePaths[0];
+        if (typeof uploadRes.totalBytes === 'number' && uploadRes.totalBytes > 0) {
+          finalSizeBytes = uploadRes.totalBytes;
+          setSelectedFileSizeBytes(uploadRes.totalBytes);
+          setSelectedFileSizeMb((uploadRes.totalBytes / 1024 / 1024).toFixed(2));
+        }
+        if (uploadRes.analysis) {
+          effectiveAnalysis = uploadRes.analysis;
+        }
+
+        setLayer0State({
+          statusText: 'BUFFERED',
+          metricText: `${formatFileSize(finalSizeBytes)} / ${formatFileSize(finalSizeBytes)} (100%)`,
+          isProcessing: false,
+          isBuffered: true,
+        });
+        setLayer0Complete(true);
+
+        addLog(
+          'ORCH',
+          'SUCCESS',
+          `[INGESTION] Streaming upload complete for "${fileName}" (${formatFileSize(finalSizeBytes)}). Staged path: ${payloadPath}`
+        );
+
+        // Cache uploaded disk paths & drop File handles so RUN AGAIN reuses staged disk files
+        setSelectedFilePayload({
+          filePath: payloadPath,
+          filePaths: payloadPaths,
+          fileName,
+          sizeBytes: finalSizeBytes,
+          analysis: effectiveAnalysis,
+        });
+      } catch (err: unknown) {
+        const msgText = err instanceof Error ? err.message : String(err);
+        setIsRunning(false);
+        setBannerStatus('AWAITING');
+        setLayer0State({
+          statusText: 'ERROR',
+          metricText: 'Upload failed',
+          isProcessing: false,
+          isBuffered: false,
+        });
+        addLog('ORCH', 'ERROR', `Streaming upload failed: ${msgText}`);
+        return;
+      }
+    } else if (payloadPath) {
+      // Zero-RAM 10GB-Capable Native Ingestion Logging
       addLog(
         'ORCH',
         'SUCCESS',
-        `[INGESTION] Direct zero-RAM streaming pipeline engaged for "${fileName}" (${formattedSize}). Disk path: ${customPayload.filePath}`
+        `[INGESTION] Direct zero-RAM streaming pipeline engaged for "${fileName}" (${formatFileSize(finalSizeBytes)}). Disk path: ${payloadPath}`
       );
-      if (!customPayload.analysis) {
-        fetch(`${ORCHESTRATOR_HTTP}/api/inspect-zip`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ zipFilePath: customPayload.filePath }),
-        })
-          .then((r) => r.json())
-          .then((data) => {
-            if (data.success && data.analysis) {
-              setL1CloneCount(data.analysis.l1Clones);
-              setL2CloneCount(data.analysis.l2Clones);
-              setL3CloneCount(data.analysis.l3Clones);
-              addLog(
-                'ORCH',
-                'SUCCESS',
-                `[AUTOSCALER] Analyzed 10GB-capable payload: ${data.analysis.totalFiles} files across ${data.analysis.distinctCategoriesCount} format categories. Scaled L1 (${data.analysis.l1Clones}) -> L2 (${data.analysis.l2Clones}) -> L3 (${data.analysis.l3Clones}).`
-              );
-            }
-          })
-          .catch(() => {});
+      if (!effectiveAnalysis) {
+        inspectZipPath(payloadPath, payloadPaths);
       }
     }
 
     // Dynamic Worker Clone Deployment Scaling
-    if (customPayload?.analysis && customPayload.analysis.totalFiles > 0) {
-      const a = customPayload.analysis;
-      setL1CloneCount(a.l1Clones);
-      setL2CloneCount(a.l2Clones);
-      setL3CloneCount(a.l3Clones);
-      addLog(
-        'ORCH',
-        'SUCCESS',
-        `[AUTOSCALER] Analyzed archive "${fileName}": ${a.totalFiles} files across ${a.distinctCategoriesCount} format categories (${a.categories.join(', ')}). Dynamically deployed L1 (${a.l1Clones} Clones) -> L2 (${a.l2Clones} Clones) -> L3 (${a.l3Clones} Clones).`
-      );
-    } else if (customPayload?.base64) {
+    if (effectiveAnalysis && effectiveAnalysis.totalFiles > 0) {
+      applyAnalysisScaling(effectiveAnalysis, `archive "${fileName}"`);
+    } else if (payloadBase64) {
       try {
-        const binaryStr = atob(customPayload.base64);
+        const binaryStr = atob(payloadBase64);
         const bytes = new Uint8Array(binaryStr.length);
         for (let i = 0; i < binaryStr.length; i++) {
           bytes[i] = binaryStr.charCodeAt(i);
         }
         const names = extractZipFileNames(bytes);
         if (names.length > 0) {
-          const a = analyzeFileNames(names);
-          setL1CloneCount(a.l1Clones);
-          setL2CloneCount(a.l2Clones);
-          setL3CloneCount(a.l3Clones);
-          addLog(
-            'ORCH',
-            'SUCCESS',
-            `[AUTOSCALER] Analyzed base64 payload: ${a.totalFiles} files across ${a.distinctCategoriesCount} categories. Dynamically deployed L1 (${a.l1Clones}) -> L2 (${a.l2Clones}) -> L3 (${a.l3Clones}).`
-          );
+          const analysis = analyzeFileNames(names);
+          applyAnalysisScaling(analysis, 'base64 payload');
         }
       } catch {
         setL1CloneCount(4);
         setL2CloneCount(6);
         setL3CloneCount(6);
       }
-    } else {
+    } else if (!payloadPath) {
       // Default demo payload
       setL1CloneCount(4);
       setL2CloneCount(6);
       setL3CloneCount(6);
     }
 
-    if (customPayload?.filePath || customPayload?.base64) {
+    if (customPayload && (payloadPath || payloadBase64)) {
       setSelectedFilePayload({
-        filePath: customPayload.filePath,
-        base64: customPayload.base64,
+        filePath: payloadPath,
+        filePaths: payloadPaths,
+        base64: payloadBase64,
+        fileName,
+        sizeBytes: finalSizeBytes,
+        analysis: effectiveAnalysis,
       });
     }
 
-    const payloadPath = customPayload?.filePath || selectedFilePayload?.filePath;
-    const payloadBase64 = customPayload?.base64 || selectedFilePayload?.base64;
+    const jobRequest: PipelineJobRequest = {
+      zipBase64: payloadBase64,
+      zipFilePath: payloadPath,
+      zipFilePaths: payloadPaths,
+      originalFileName: fileName,
+      originalSizeBytes: finalSizeBytes,
+      speedMultiplier,
+      injectFailure: failureInjected,
+      outputMode,
+    };
 
-    addLog('ORCH', 'INFO', `Initiating distributed pipeline for "${fileName}" (${sizeMb} MB)...`);
+    addLog('ORCH', 'INFO', `Initiating distributed pipeline for "${fileName}" (${formatFileSize(finalSizeBytes)})...`);
 
     try {
       const resp = await fetch(`${ORCHESTRATOR_HTTP}/api/jobs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          zipBase64: payloadBase64,
-          zipFilePath: payloadPath,
-          originalFileName: fileName,
-          originalSizeBytes: parseFloat(sizeMb) * 1024 * 1024,
-          speedMultiplier,
-          injectFailure: failureInjected,
-          outputMode,
-        }),
+        body: JSON.stringify(jobRequest),
       });
 
       if (!resp.ok) {
@@ -733,71 +938,79 @@ export const App: React.FC = () => {
       } else {
         throw new Error(data.error || 'Failed to dispatch job to cluster');
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const msgText = err instanceof Error ? err.message : String(err);
       setIsRunning(false);
       setBannerStatus('AWAITING');
-      addLog('ORCH', 'ERROR', `Failed to initiate pipeline: ${err.message}`);
+      addLog('ORCH', 'ERROR', `Failed to initiate pipeline: ${msgText}`);
     }
   };
 
   // Staged File Selection (allows user to review archive before starting)
-  const handleSelectFile = useCallback(async (payload: {
-    base64?: string;
-    filePath?: string;
-    fileName?: string;
-    sizeBytes?: number;
-    analysis?: ZipAnalysisResult;
-  }) => {
-    const fileName = payload.fileName || 'selected.zip';
-    const sizeMb = payload.sizeBytes
-      ? (payload.sizeBytes / 1024 / 1024).toFixed(2)
-      : '10.00';
+  const handleSelectFile = useCallback(
+    async (payload: StagedUploadPayload) => {
+      setUploadLimitError(null);
+      const fileName = payload.fileName || 'selected.zip';
+      const exactSizeBytes =
+        typeof payload.sizeBytes === 'number'
+          ? payload.sizeBytes
+          : DEFAULT_DEMO_SIZE_BYTES;
+      const sizeMb = (exactSizeBytes / 1024 / 1024).toFixed(2);
+      const primaryPath = payload.filePath || payload.filePaths?.[0];
+      const resolvedPaths =
+        payload.filePaths && payload.filePaths.length > 0
+          ? payload.filePaths
+          : primaryPath
+            ? [primaryPath]
+            : undefined;
 
-    setSelectedFileName(fileName);
-    setSelectedFileSizeMb(sizeMb);
-    setSelectedFilePayload({
-      filePath: payload.filePath,
-      base64: payload.base64,
-    });
+      setSelectedFileName(fileName);
+      setSelectedFileSizeBytes(exactSizeBytes);
+      setSelectedFileSizeMb(sizeMb);
+      setSelectedFilePayload({
+        filePath: primaryPath,
+        filePaths: resolvedPaths,
+        files: payload.files,
+        base64: payload.base64,
+        fileName,
+        sizeBytes: exactSizeBytes,
+        analysis: payload.analysis,
+      });
 
-    if (payload.filePath) {
-      const formattedSize = parseFloat(sizeMb) >= 1024
-        ? `${(parseFloat(sizeMb) / 1024).toFixed(2)} GB`
-        : `${sizeMb} MB`;
-      addLog(
-        'ORCH',
-        'SUCCESS',
-        `[INGESTION] Direct zero-RAM streaming pipeline staged for "${fileName}" (${formattedSize}). Disk path: ${payload.filePath}`
-      );
-      if (!payload.analysis) {
-        fetch(`${ORCHESTRATOR_HTTP}/api/inspect-zip`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ zipFilePath: payload.filePath }),
-        })
-          .then((r) => r.json())
-          .then((data) => {
-            if (data.success && data.analysis) {
-              setL1CloneCount(data.analysis.l1Clones);
-              setL2CloneCount(data.analysis.l2Clones);
-              setL3CloneCount(data.analysis.l3Clones);
-              addLog(
-                'ORCH',
-                'SUCCESS',
-                `[AUTOSCALER] Analyzed archive: ${data.analysis.totalFiles} files across ${data.analysis.distinctCategoriesCount} format categories. Scaled L1 (${data.analysis.l1Clones}) -> L2 (${data.analysis.l2Clones}) -> L3 (${data.analysis.l3Clones}).`
-              );
-            }
-          })
-          .catch(() => {});
+      if (primaryPath) {
+        addLog(
+          'ORCH',
+          'SUCCESS',
+          `[INGESTION] Direct zero-RAM streaming pipeline staged for "${fileName}" (${formatFileSize(exactSizeBytes)}). Disk path: ${primaryPath}`
+        );
+        if (!payload.analysis) {
+          inspectZipPath(primaryPath, resolvedPaths);
+        }
+      } else if (payload.files && payload.files.length > 0) {
+        addLog(
+          'ORCH',
+          'INFO',
+          `[INGESTION] Browser File handle staged for chunked streaming upload: "${fileName}" (${formatFileSize(exactSizeBytes)}).`
+        );
       }
-    }
 
-    if (payload.analysis) {
-      setL1CloneCount(payload.analysis.l1Clones);
-      setL2CloneCount(payload.analysis.l2Clones);
-      setL3CloneCount(payload.analysis.l3Clones);
+      if (payload.analysis) {
+        applyAnalysisScaling(payload.analysis, `archive "${fileName}"`);
+      }
+    },
+    [addLog, applyAnalysisScaling, inspectZipPath],
+  );
+
+  const getErrMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+  const persistSharedLocation = (targetPath: string) => {
+    setExportDirectory(targetPath);
+    try {
+      localStorage.setItem('DISTRIBUTIVE_SYSTEM_SHARED_LOCATION', targetPath);
+    } catch {
+      // ignore localStorage restrictions
     }
-  }, [addLog]);
+  };
 
   // Export helper: physically copies deliverables to chosen target directory
   const exportToDirectory = async (jobId: string, targetPath: string) => {
@@ -806,16 +1019,16 @@ export const App: React.FC = () => {
       let exportedFiles: string[] = [];
 
       // 1. In Electron desktop runtime: invoke native IPC export handler
-      if ((window as any).electronAPI?.exportArchiveBundle) {
+      if (window.electronAPI?.exportArchiveBundle) {
         try {
-          const expResult = await (window as any).electronAPI.exportArchiveBundle({
+          const expResult = await window.electronAPI.exportArchiveBundle({
             jobId: jobId || 'latest',
             destinationDir: targetPath,
           });
           if (expResult.success && expResult.copiedFiles) {
             exportedFiles = expResult.copiedFiles;
           }
-        } catch (e: any) {
+        } catch (e: unknown) {
           console.warn('Electron exportArchiveBundle notice:', e);
         }
       }
@@ -832,11 +1045,11 @@ export const App: React.FC = () => {
               reveal: false,
             }),
           });
-          const data = await resp.json();
+          const data = (await resp.json()) as { success?: boolean; copiedFiles?: string[] };
           if (data.success && data.copiedFiles) {
             exportedFiles = data.copiedFiles;
           }
-        } catch (e: any) {
+        } catch (e: unknown) {
           console.warn('REST export-destination fallback notice:', e);
         }
       }
@@ -846,36 +1059,49 @@ export const App: React.FC = () => {
 
       const summaryLabel = exportedFiles.length > 0 ? `${exportedFiles.length} files (${exportedFiles.join(', ')})` : 'All categorized ZIPs';
       addLog('SYSTEM', 'SUCCESS', `Delivered to ${targetPath}: ${summaryLabel}. Ready to open.`);
-    } catch (err: any) {
-      addLog('SYSTEM', 'WARN', `Export notice: ${err.message}`);
+    } catch (err: unknown) {
+      addLog('SYSTEM', 'WARN', `Export notice: ${getErrMsg(err)}`);
       setExportState('READY_SHOW_OUTPUT');
     }
+  };
+
+  // Resolve dynamic default export directory across Windows / Electron / Web
+  const resolveDefaultExportDirectory = async (): Promise<string> => {
+    if (window.electronAPI?.getDefaultExportPath) {
+      const downloadsRoot = await window.electronAPI.getDefaultExportPath();
+      if (downloadsRoot) {
+        return `${downloadsRoot.replace(/[\\/]+$/, '')}\\CategorizedPipelineExports`;
+      }
+    }
+    const resp = await fetch(`${ORCHESTRATOR_HTTP}/api/default-export-path`);
+    if (resp.ok) {
+      const body = (await resp.json()) as { success?: boolean; path?: string };
+      if (body.path) return body.path;
+    }
+    throw new Error('Please choose a destination folder using your OS picker.');
   };
 
   // Layer 4 Native PC Export Handlers
   const handleSelectExportDirectory = async () => {
     try {
       let targetPath: string | null = null;
-      if ((window as any).electronAPI?.selectExportDirectory) {
+      if (window.electronAPI?.selectExportDirectory) {
         addLog('CLIENT', 'INFO', 'Opening native OS folder picker dialog...');
-        const res = await (window as any).electronAPI.selectExportDirectory();
+        const res = await window.electronAPI.selectExportDirectory();
         if (!res.canceled && res.path) {
           targetPath = res.path;
         }
       } else {
-        targetPath = 'C:\\Users\\provu\\Downloads\\CategorizedPipelineExports';
+        targetPath = await resolveDefaultExportDirectory();
       }
 
       if (targetPath) {
-        setExportDirectory(targetPath);
-        try {
-          localStorage.setItem('DISTRIBUTIVE_SYSTEM_SHARED_LOCATION', targetPath);
-        } catch {}
+        persistSharedLocation(targetPath);
         addLog('SYSTEM', 'SUCCESS', `Shared Location saved: ${targetPath}`);
         await exportToDirectory(currentJobId || 'latest', targetPath);
       }
-    } catch (err: any) {
-      addLog('SYSTEM', 'WARN', `Directory selection fallback: ${err.message}`);
+    } catch (err: unknown) {
+      addLog('SYSTEM', 'WARN', `Directory selection fallback: ${getErrMsg(err)}`);
       setExportState('READY_SHOW_OUTPUT');
     }
   };
@@ -884,21 +1110,19 @@ export const App: React.FC = () => {
   const handleChangeSharedLocation = async () => {
     try {
       let targetPath: string | null = null;
-      if ((window as any).electronAPI?.selectExportDirectory) {
+      if (window.electronAPI?.selectExportDirectory) {
         addLog('CLIENT', 'INFO', 'Opening native OS folder picker to change Shared Location...');
-        const res = await (window as any).electronAPI.selectExportDirectory();
+        const res = await window.electronAPI.selectExportDirectory();
         if (!res.canceled && res.path) {
           targetPath = res.path;
         }
       } else {
-        targetPath = prompt('Enter folder path for Shared Location:', exportDirectory || 'C:\\Users\\provu\\Downloads\\CategorizedPipelineExports');
+        const defaultSuggested = exportDirectory || (await resolveDefaultExportDirectory().catch(() => ''));
+        targetPath = prompt('Enter folder path for Shared Location:', defaultSuggested);
       }
 
       if (targetPath) {
-        setExportDirectory(targetPath);
-        try {
-          localStorage.setItem('DISTRIBUTIVE_SYSTEM_SHARED_LOCATION', targetPath);
-        } catch {}
+        persistSharedLocation(targetPath);
         addLog('SYSTEM', 'SUCCESS', `Shared Location updated: ${targetPath} (Saved across sessions)`);
 
         // If deliverables already exist, immediately export to the newly chosen folder
@@ -906,18 +1130,18 @@ export const App: React.FC = () => {
           await exportToDirectory(currentJobId || 'latest', targetPath);
         }
       }
-    } catch (err: any) {
-      addLog('SYSTEM', 'WARN', `Shared location change note: ${err.message}`);
+    } catch (err: unknown) {
+      addLog('SYSTEM', 'WARN', `Shared location change note: ${getErrMsg(err)}`);
     }
   };
 
   const handleShowOutputInExplorer = async () => {
-    if (exportDirectory && (window as any).electronAPI?.revealInExplorer) {
+    if (exportDirectory && window.electronAPI?.revealInExplorer) {
       try {
-        await (window as any).electronAPI.revealInExplorer(exportDirectory);
+        await window.electronAPI.revealInExplorer(exportDirectory);
         addLog('SYSTEM', 'SUCCESS', `Revealed exported folder in Windows File Explorer: ${exportDirectory}`);
-      } catch (err: any) {
-        addLog('SYSTEM', 'WARN', `Explorer reveal note: ${err.message}`);
+      } catch (err: unknown) {
+        addLog('SYSTEM', 'WARN', `Explorer reveal note: ${getErrMsg(err)}`);
         handleDownload();
       }
     } else {
@@ -931,36 +1155,45 @@ export const App: React.FC = () => {
       addLog('ORCH', 'SUCCESS', `Downloading cluster artifact from /api/download/${currentJobId}`);
       const a = document.createElement('a');
       a.href = `${ORCHESTRATOR_HTTP}/api/download/${currentJobId}`;
-      a.download = `distributed-result-${currentJobId.slice(0, 8)}.zip`;
+      a.download =
+        outputMode === 'SINGLE_ZIP'
+          ? 'OUTPUT.zip'
+          : `distributed-result-${currentJobId.slice(0, 8)}.zip`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       return;
     }
 
-    addLog('ORCH', 'SUCCESS', 'Binary artifact downloaded: pd101-verified-output.zip (6.42 MB). Checksum: 0x9f1a23e');
-    const blob = new Blob(['PD-101 Distributed Pipeline Verified Archive Package'], { type: 'application/zip' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'pd101-verified-output.zip';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    addLog(
+      'ORCH',
+      'WARN',
+      'No completed pipeline job archive is available to download. Run the pipeline first.',
+    );
+    setUploadLimitError(
+      'No completed pipeline job archive available to download yet. Check telemetry logs if the last run failed.',
+    );
   };
 
   return (
     <div className="min-h-screen bg-[#EEF2F7] text-slate-800 font-sans antialiased text-sm select-none relative">
-      {/* Top Status Header */}
-      <TopHeader
-        hubOnline={hubOnline}
-        w1Online={w1Online}
-        w2Online={w2Online}
-        w2Status={w2Status}
-        w3Online={w3Online}
-        clusterHealth={clusterHealth}
-      />
+      <BootLogoSplash phase={bootPhase} onDismiss={dismissBootSplash} />
+      <div
+        className={`transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          bootPhase === 'entering'
+            ? 'opacity-0 scale-[0.985] pointer-events-none'
+            : 'opacity-100 scale-100'
+        }`}
+      >
+        {/* Top Status Header */}
+        <TopHeader
+          hubOnline={hubOnline}
+          w1Online={w1Online}
+          w2Online={w2Online}
+          w2Status={w2Status}
+          w3Online={w3Online}
+          clusterHealth={clusterHealth}
+        />
 
       {/* Main Viewport Container */}
       <main className="max-w-[1440px] mx-auto px-4 lg:px-8 py-5 flex flex-col gap-5">
@@ -1056,16 +1289,17 @@ export const App: React.FC = () => {
         </section>
       </main>
 
-      {/* Draggable FinanceBento Table Modal */}
-      <ChunksInspectorModal
-        isFaultActive={layer2bState.isFault}
-        isOpen={isModalOpen}
-        activeStage={activeModalStage}
-        channelProgress={activeModalProgress}
-        chunks={realChunks}
-        onClose={() => setIsModalOpen(false)}
-        onLog={addLog}
-      />
+        {/* Draggable FinanceBento Table Modal */}
+        <ChunksInspectorModal
+          isFaultActive={layer2bState.isFault}
+          isOpen={isModalOpen}
+          activeStage={activeModalStage}
+          channelProgress={activeModalProgress}
+          chunks={realChunks}
+          onClose={() => setIsModalOpen(false)}
+          onLog={addLog}
+        />
+      </div>
     </div>
   );
 };

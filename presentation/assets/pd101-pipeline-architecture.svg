@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgGrad0" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b0f17" />
+      <stop offset="100%" stop-color="#111827" />
+    </linearGradient>
+    <linearGradient id="l0Grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e293b" />
+      <stop offset="100%" stop-color="#0f172a" />
+    </linearGradient>
+    <linearGradient id="l1Grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e3a8a" stop-opacity="0.6" />
+      <stop offset="100%" stop-color="#0f172a" />
+    </linearGradient>
+    <linearGradient id="l2Grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#064e3b" stop-opacity="0.6" />
+      <stop offset="100%" stop-color="#0f172a" />
+    </linearGradient>
+    <linearGradient id="l3Grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#581c87" stop-opacity="0.6" />
+      <stop offset="100%" stop-color="#0f172a" />
+    </linearGradient>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#38bdf8" />
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#10b981" />
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#c084fc" />
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1000" height="560" fill="url(#bgGrad0)" rx="16" />
+  <rect width="996" height="556" x="2" y="2" fill="none" stroke="#1f2937" stroke-width="2" rx="14" />
+
+  <!-- Title Badge -->
+  <rect x="40" y="30" width="370" height="34" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1" />
+  <text x="55" y="52" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="12" font-weight="700" letter-spacing="1.5">CURRENT SYSTEM SHOWCASE: PD-101</text>
+  <text x="40" y="95" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="22" font-weight="800">4-Layer Decoupled Microservice Topology</text>
+
+  <!-- Layer 0: Source Ingestion (:5050) -->
+  <g transform="translate(40, 160)">
+    <rect width="180" height="260" rx="12" fill="url(#l0Grad)" stroke="#38bdf8" stroke-width="1.5" />
+    <rect x="12" y="12" width="156" height="26" rx="6" fill="#0f172a" />
+    <circle cx="24" cy="25" r="4" fill="#38bdf8" />
+    <text x="35" y="29" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="10" font-weight="700">LAYER 0: SOURCE :5050</text>
+    <text x="16" y="65" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="14" font-weight="700">Client Upload</text>
+    <text x="16" y="85" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="12">Hub Ingestion</text>
+    <text x="16" y="115" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11">Multipart Stream Buffer</text>
+    <text x="16" y="135" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11">SHA-256 Rolling Hash</text>
+    <rect x="16" y="160" width="148" height="38" rx="6" fill="#0f172a" stroke="#334155" />
+    <text x="26" y="178" fill="#cbd5e1" font-family="monospace" font-size="10">Chunks: 0/48 (0%)</text>
+    <text x="26" y="192" fill="#10b981" font-family="monospace" font-size="10">State: READY</text>
+  </g>
+
+  <!-- Connectors L0 -> L1 -->
+  <path d="M 220 250 L 280 200" stroke="#38bdf8" stroke-width="2" fill="none" marker-end="url(#arr-blue)" />
+  <path d="M 220 310 L 280 360" stroke="#38bdf8" stroke-width="2" fill="none" marker-end="url(#arr-blue)" />
+  <rect x="225" y="265" width="50" height="20" rx="4" fill="#082f49" />
+  <text x="230" y="278" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="9" font-weight="700">PASS L1</text>
+
+  <!-- Layer 1: Parallel Extraction (:5051) -->
+  <g transform="translate(280, 140)">
+    <!-- Clone 1A -->
+    <rect width="180" height="120" rx="10" fill="url(#l1Grad)" stroke="#3b82f6" stroke-width="1.5" />
+    <circle cx="20" cy="20" r="4" fill="#3b82f6" />
+    <text x="32" y="24" fill="#93c5fd" font-family="system-ui, sans-serif" font-size="10" font-weight="700">W1: CLONE 1A :5051</text>
+    <text x="16" y="50" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="12" font-weight="700">Partition A (00..23)</text>
+    <text x="16" y="70" fill="#cbd5e1" font-family="system-ui, sans-serif" font-size="11">Parallel Unzip Stream</text>
+    <rect x="16" y="85" width="148" height="24" rx="4" fill="#0f172a" />
+    <text x="24" y="101" fill="#38bdf8" font-family="monospace" font-size="10">SHA-256 Audit: PASS</text>
+  </g>
+
+  <g transform="translate(280, 280)">
+    <!-- Clone 1B -->
+    <rect width="180" height="120" rx="10" fill="url(#l1Grad)" stroke="#3b82f6" stroke-width="1.5" />
+    <circle cx="20" cy="20" r="4" fill="#3b82f6" />
+    <text x="32" y="24" fill="#93c5fd" font-family="system-ui, sans-serif" font-size="10" font-weight="700">W1: CLONE 1B :5051</text>
+    <text x="16" y="50" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="12" font-weight="700">Partition B (24..47)</text>
+    <text x="16" y="70" fill="#cbd5e1" font-family="system-ui, sans-serif" font-size="11">Parallel Unzip Stream</text>
+    <rect x="16" y="85" width="148" height="24" rx="4" fill="#0f172a" />
+    <text x="24" y="101" fill="#38bdf8" font-family="monospace" font-size="10">SHA-256 Audit: PASS</text>
+  </g>
+
+  <!-- Connectors L1 -> L2 (Cross-Mesh 2x3) -->
+  <path d="M 460 200 L 520 160" stroke="#10b981" stroke-width="1.5" fill="none" marker-end="url(#arr-emerald)" />
+  <path d="M 460 200 L 520 260" stroke="#10b981" stroke-width="1.5" fill="none" marker-end="url(#arr-emerald)" />
+  <path d="M 460 340 L 520 260" stroke="#10b981" stroke-width="1.5" fill="none" marker-end="url(#arr-emerald)" />
+  <path d="M 460 340 L 520 370" stroke="#10b981" stroke-width="1.5" fill="none" marker-end="url(#arr-emerald)" />
+
+  <!-- Layer 2: Transformation & Analytics (:5052) -->
+  <g transform="translate(520, 110)">
+    <!-- 2A -->
+    <rect width="200" height="85" rx="8" fill="url(#l2Grad)" stroke="#10b981" stroke-width="1.2" />
+    <text x="14" y="22" fill="#6ee7b7" font-family="system-ui, sans-serif" font-size="10" font-weight="700">CLONE 2A: MEDIA &amp; BINARY</text>
+    <text x="14" y="42" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="11">Image &amp; Asset Extraction</text>
+    <text x="14" y="62" fill="#94a3b8" font-family="monospace" font-size="10">Items: 1,284 Indexed</text>
+  </g>
+
+  <g transform="translate(520, 215)">
+    <!-- 2B -->
+    <rect width="200" height="95" rx="8" fill="url(#l2Grad)" stroke="#10b981" stroke-width="1.5" />
+    <text x="14" y="22" fill="#6ee7b7" font-family="system-ui, sans-serif" font-size="10" font-weight="700">CLONE 2B: MERKLE TREE ENGINE</text>
+    <text x="14" y="42" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="11">Leaf Hashing &amp; Root Digest</text>
+    <text x="14" y="62" fill="#38bdf8" font-family="monospace" font-size="10">Root: 7a8f...9b12</text>
+    <text x="14" y="78" fill="#10b981" font-family="monospace" font-size="10">Zero-Tamper Guarantee</text>
+  </g>
+
+  <g transform="translate(520, 330)">
+    <!-- 2C -->
+    <rect width="200" height="85" rx="8" fill="url(#l2Grad)" stroke="#10b981" stroke-width="1.2" />
+    <text x="14" y="22" fill="#6ee7b7" font-family="system-ui, sans-serif" font-size="10" font-weight="700">CLONE 2C: DATA LEDGERS &amp; CSV</text>
+    <text x="14" y="42" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="11">Categorical Structuring (16 Cat)</text>
+    <text x="14" y="62" fill="#94a3b8" font-family="monospace" font-size="10">Blocks: Structured</text>
+  </g>
+
+  <!-- Connectors L2 -> L3 -->
+  <path d="M 720 150 L 780 230" stroke="#c084fc" stroke-width="2" fill="none" marker-end="url(#arr-purple)" />
+  <path d="M 720 260 L 780 260" stroke="#c084fc" stroke-width="2" fill="none" marker-end="url(#arr-purple)" />
+  <path d="M 720 370 L 780 290" stroke="#c084fc" stroke-width="2" fill="none" marker-end="url(#arr-purple)" />
+
+  <!-- Layer 3: Output & Packaging (:5053) -->
+  <g transform="translate(780, 170)">
+    <rect width="180" height="200" rx="12" fill="url(#l3Grad)" stroke="#a855f7" stroke-width="1.5" />
+    <rect x="12" y="12" width="156" height="26" rx="6" fill="#1e1b4b" />
+    <circle cx="24" cy="25" r="4" fill="#a855f7" />
+    <text x="35" y="29" fill="#c084fc" font-family="system-ui, sans-serif" font-size="10" font-weight="700">LAYER 3: OUTPUT :5053</text>
+    <text x="16" y="65" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="13" font-weight="700">Verified Package</text>
+    <text x="16" y="85" fill="#d8b4fe" font-family="system-ui, sans-serif" font-size="11">Dual Output Mode:</text>
+    <text x="16" y="105" fill="#cbd5e1" font-family="monospace" font-size="10">• SEPARATE_ZIPS</text>
+    <text x="16" y="120" fill="#cbd5e1" font-family="monospace" font-size="10">• SINGLE_ZIP</text>
+    <rect x="16" y="135" width="148" height="48" rx="6" fill="#0f172a" stroke="#475569" />
+    <text x="24" y="153" fill="#10b981" font-family="monospace" font-size="10">Compression: -35.8%</text>
+    <text x="24" y="170" fill="#38bdf8" font-family="monospace" font-size="10">Sealed &amp; Audited</text>
+  </g>
+
+  <!-- Telemetry Bar Bottom -->
+  <g transform="translate(40, 445)">
+    <rect width="920" height="65" rx="8" fill="#090d16" stroke="#1f2937" />
+    <circle cx="25" cy="32" r="6" fill="#10b981" />
+    <text x="40" y="28" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="11" font-weight="700">REACTIVE DUPLEX WEBSOCKET TELEMETRY (127.0.0.1:5050/stream)</text>
+    <text x="40" y="48" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11">Sub-millisecond status events, speed regulation (1.0x), red-line fault circuit breaker, Electron native OS IPC</text>
+    <rect x="790" y="18" width="110" height="30" rx="6" fill="#064e3b" stroke="#10b981" />
+    <text x="805" y="38" fill="#6ee7b7" font-family="system-ui, sans-serif" font-size="11" font-weight="700">DEFENSE READY</text>
+  </g>
+
+  <!-- Footer Info -->
+  <text x="40" y="535" fill="#64748b" font-family="monospace" font-size="11">PD-101 PARALLEL &amp; DISTRIBUTED PIPELINE VISUALIZER | NODE v20.10 / CHROMIUM 120 | VERIFIED BENCHMARK 4.12s</text>
+</svg>

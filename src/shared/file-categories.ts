@@ -1,3 +1,7 @@
+import type { ZipEndMetadata } from './types.js';
+
+export type { ZipEndMetadata };
+
 export type OutputMode = 'SEPARATE_ZIPS' | 'SINGLE_ZIP';
 
 export type FileCategoryKey =
@@ -254,73 +258,185 @@ export function validateZipUploadLimit(totalBytes: number): {
   };
 }
 
-/**
- * Extract file names from a ZIP binary buffer without external dependencies.
- * Walks local file headers (0x04034b50) and central directory headers (0x02014b50).
- */
-export function extractZipFileNames(buffer: Uint8Array): string[] {
-  const fileNames: string[] = [];
-  const len = buffer.length;
-  let offset = 0;
+const ZIP_UTF8_DECODER = new TextDecoder('utf-8', { fatal: false });
+const ZIP_EOCD_SIG = 0x06054b50;
+const ZIP64_EOCD_LOCATOR_SIG = 0x07064b50;
+const ZIP64_EOCD_RECORD_SIG = 0x06064b50;
+const ZIP_CD_HEADER_SIG = 0x02014b50;
+const ZIP_LFH_SIG = 0x04034b50;
 
-  // 1. Primary: Scan for central directory headers: 0x50, 0x4b, 0x01, 0x02
-  // Central directory is the complete master catalog of all entries in the ZIP archive
-  while (offset + 46 <= len) {
+/**
+ * Locate the ZIP64 End of Central Directory Record offset inside `buffer`.
+ */
+const findZip64EocdOffset = (
+  view: DataView,
+  locOffset: number,
+  zip64EocdAbsOffset?: number,
+  bufferStartOffset?: number
+): number | undefined => {
+  if (locOffset < 56) {
+    return undefined;
+  }
+
+  if (zip64EocdAbsOffset !== undefined) {
+    if (bufferStartOffset !== undefined) {
+      const shifted = zip64EocdAbsOffset - bufferStartOffset;
+      if (shifted >= 0 && shifted + 56 <= locOffset && view.getUint32(shifted, true) === ZIP64_EOCD_RECORD_SIG) {
+        return shifted;
+      }
+    }
     if (
-      buffer[offset] === 0x50 &&
-      buffer[offset + 1] === 0x4b &&
-      buffer[offset + 2] === 0x01 &&
-      buffer[offset + 3] === 0x02
+      zip64EocdAbsOffset >= 0 &&
+      zip64EocdAbsOffset + 56 <= locOffset &&
+      view.getUint32(zip64EocdAbsOffset, true) === ZIP64_EOCD_RECORD_SIG
     ) {
-      const fileNameLen = buffer[offset + 28] | (buffer[offset + 29] << 8);
-      const extraLen = buffer[offset + 30] | (buffer[offset + 31] << 8);
-      const commentLen = buffer[offset + 32] | (buffer[offset + 33] << 8);
-      const start = offset + 46;
-      const end = start + fileNameLen;
-      if (end <= len && fileNameLen > 0 && fileNameLen < 1024) {
-        let name = '';
-        for (let i = start; i < end; i++) {
-          name += String.fromCharCode(buffer[i]);
-        }
+      return zip64EocdAbsOffset;
+    }
+  }
+
+  const minScan = Math.max(0, locOffset - 4096);
+  for (let pos = locOffset - 56; pos >= minScan; pos--) {
+    if (view.getUint32(pos, true) === ZIP64_EOCD_RECORD_SIG) {
+      return pos;
+    }
+  }
+
+  return undefined;
+};
+
+/**
+ * Scan a bounded byte range for ZIP Central Directory or Local File Headers and decode entry names.
+ */
+const scanZipHeaders = (
+  buffer: Uint8Array,
+  view: DataView,
+  startOffset: number,
+  endOffset: number,
+  signature: number,
+  headerSize: number,
+  nameLenOffset: number,
+  extraLenOffset: number,
+  commentLenOffset?: number
+): string[] => {
+  const names: string[] = [];
+  let offset = startOffset;
+
+  while (offset + headerSize <= endOffset) {
+    if (view.getUint32(offset, true) === signature) {
+      const fileNameLen = view.getUint16(offset + nameLenOffset, true);
+      const extraLen = view.getUint16(offset + extraLenOffset, true);
+      const commentLen =
+        commentLenOffset !== undefined ? view.getUint16(offset + commentLenOffset, true) : 0;
+      const nameStart = offset + headerSize;
+      const nameEnd = nameStart + fileNameLen;
+
+      if (nameEnd <= endOffset && fileNameLen > 0 && fileNameLen <= 4096) {
+        const name = ZIP_UTF8_DECODER.decode(buffer.subarray(nameStart, nameEnd));
         if (name && !name.endsWith('/')) {
-          fileNames.push(name);
+          names.push(name);
         }
       }
-      offset += 46 + fileNameLen + extraLen + commentLen;
+
+      offset += headerSize + fileNameLen + extraLen + commentLen;
     } else {
       offset++;
     }
   }
 
-  // 2. Fallback: Scan for local file header signatures: 0x50, 0x4b, 0x03, 0x04
-  // Used if only the front of the ZIP archive was buffered without the central directory
-  if (fileNames.length === 0) {
-    offset = 0;
-    while (offset + 30 <= len) {
-      if (
-        buffer[offset] === 0x50 &&
-        buffer[offset + 1] === 0x4b &&
-        buffer[offset + 2] === 0x03 &&
-        buffer[offset + 3] === 0x04
-      ) {
-        const fileNameLen = buffer[offset + 26] | (buffer[offset + 27] << 8);
-        const extraLen = buffer[offset + 28] | (buffer[offset + 29] << 8);
-        const start = offset + 30;
-        const end = start + fileNameLen;
-        if (end <= len && fileNameLen > 0 && fileNameLen < 1024) {
-          let name = '';
-          for (let i = start; i < end; i++) {
-            name += String.fromCharCode(buffer[i]);
-          }
-          if (name && !name.endsWith('/')) {
-            fileNames.push(name);
-          }
-        }
-        offset += 30 + fileNameLen + extraLen;
-      } else {
-        offset++;
+  return names;
+};
+
+/**
+ * Parse Standard EOCD and ZIP64 EOCD Locator/Record metadata from a ZIP buffer or tail slice.
+ */
+export function parseZipEndMetadata(buffer: Uint8Array, totalFileSizeBytes?: number): ZipEndMetadata {
+  const len = buffer.length;
+  if (len < 22) {
+    return { isZip64: false };
+  }
+
+  const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+  const minScan = Math.max(0, len - 65557);
+  let fallbackEocdOffset: number | undefined;
+  let eocdOffset: number | undefined;
+
+  for (let i = len - 22; i >= minScan; i--) {
+    if (view.getUint32(i, true) === ZIP_EOCD_SIG) {
+      const commentLen = view.getUint16(i + 20, true);
+      if (i + 22 + commentLen === len) {
+        eocdOffset = i;
+        break;
+      }
+      if (i + 22 + commentLen <= len && fallbackEocdOffset === undefined) {
+        fallbackEocdOffset = i;
       }
     }
+  }
+
+  eocdOffset ??= fallbackEocdOffset;
+  if (eocdOffset === undefined) {
+    return { isZip64: false };
+  }
+
+  const locOffset = eocdOffset - 20;
+  if (locOffset >= 0 && view.getUint32(locOffset, true) === ZIP64_EOCD_LOCATOR_SIG) {
+    const zip64EocdAbsOffset = Number(view.getBigUint64(locOffset + 8, true));
+    const bufferStartOffset =
+      totalFileSizeBytes !== undefined && totalFileSizeBytes >= len ? totalFileSizeBytes - len : undefined;
+    const z64Offset = findZip64EocdOffset(view, locOffset, zip64EocdAbsOffset, bufferStartOffset);
+
+    if (z64Offset !== undefined) {
+      return {
+        isZip64: true,
+        centralDirOffset: Number(view.getBigUint64(z64Offset + 48, true)),
+        centralDirSize: Number(view.getBigUint64(z64Offset + 40, true)),
+        totalEntries: Number(view.getBigUint64(z64Offset + 32, true)),
+        eocdOffset,
+      };
+    }
+
+    return { isZip64: true, eocdOffset };
+  }
+
+  return {
+    isZip64: false,
+    centralDirOffset: view.getUint32(eocdOffset + 16, true),
+    centralDirSize: view.getUint32(eocdOffset + 12, true),
+    totalEntries: view.getUint16(eocdOffset + 10, true),
+    eocdOffset,
+  };
+}
+
+/**
+ * Extract file names from a ZIP or ZIP64 binary buffer without external dependencies.
+ * Uses EOCD / ZIP64 EOCD metadata to bound Central Directory scans and ignore preceding decoy noise.
+ */
+export function extractZipFileNames(buffer: Uint8Array): string[] {
+  const len = buffer.length;
+  if (len === 0) {
+    return [];
+  }
+
+  const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+  const meta = parseZipEndMetadata(buffer);
+
+  if (meta.eocdOffset !== undefined && meta.centralDirSize !== undefined && meta.centralDirSize > 0) {
+    const locOffset = meta.eocdOffset - 20;
+    const cdEnd = meta.isZip64
+      ? (findZip64EocdOffset(view, locOffset) ?? Math.max(0, locOffset))
+      : meta.eocdOffset;
+    const cdStart = Math.max(0, cdEnd - meta.centralDirSize);
+    const boundedNames = scanZipHeaders(buffer, view, cdStart, cdEnd, ZIP_CD_HEADER_SIG, 46, 28, 30, 32);
+    return Array.from(new Set(boundedNames));
+  }
+
+  if (meta.eocdOffset !== undefined && meta.centralDirSize === 0) {
+    return [];
+  }
+
+  let fileNames = scanZipHeaders(buffer, view, 0, len, ZIP_CD_HEADER_SIG, 46, 28, 30, 32);
+  if (fileNames.length === 0) {
+    fileNames = scanZipHeaders(buffer, view, 0, len, ZIP_LFH_SIG, 30, 26, 28);
   }
 
   return Array.from(new Set(fileNames));

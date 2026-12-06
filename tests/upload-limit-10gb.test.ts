@@ -10,6 +10,7 @@ import {
   validateZipUploadLimit,
   extractZipFileNames,
   analyzeFileNames,
+  parseZipEndMetadata,
 } from '../src/shared/file-categories.js';
 
 describe('10GB ZIP Ingestion Limit & Zero-Memory Tail Inspection', () => {
@@ -96,5 +97,84 @@ describe('10GB ZIP Ingestion Limit & Zero-Memory Tail Inspection', () => {
     expect(analysis.l1Clones).toBeGreaterThanOrEqual(3);
     expect(analysis.l2Clones).toBeGreaterThanOrEqual(4);
     expect(analysis.l3Clones).toBeGreaterThanOrEqual(5);
+  });
+
+  it('rejects exact 10 GB + 1 byte boundary and accepts exact 10 GB', () => {
+    const exactOk = validateZipUploadLimit(MAX_TOTAL_ZIP_SIZE_BYTES);
+    expect(exactOk.valid).toBe(true);
+    expect(exactOk.error).toBeUndefined();
+
+    const overByOne = validateZipUploadLimit(MAX_TOTAL_ZIP_SIZE_BYTES + 1);
+    expect(overByOne.valid).toBe(false);
+    expect(overByOne.error).toContain('File size limit exceeded');
+  });
+
+  it('parses ZIP64 EOCD metadata (>4GB offsets) and ignores decoy PK\\x01\\x02 signatures before Central Directory', () => {
+    const buildCentralDirHeader = (fileName: string): Buffer => {
+      const nameBytes = Buffer.from(fileName, 'utf-8');
+      const header = Buffer.alloc(46 + nameBytes.length, 0);
+      header.writeUInt32LE(0x02014b50, 0);
+      header.writeUInt16LE(45, 4);
+      header.writeUInt16LE(45, 6);
+      header.writeUInt32LE(0xffffffff, 20);
+      header.writeUInt32LE(0xffffffff, 24);
+      header.writeUInt16LE(nameBytes.length, 28);
+      header.writeUInt32LE(0xffffffff, 42);
+      nameBytes.copy(header, 46);
+      return header;
+    };
+
+    const decoyNoise = Buffer.alloc(512, 0xaa);
+    const decoyHeader = buildCentralDirHeader('decoy_corrupt_entry.bin');
+    decoyHeader.copy(decoyNoise, 64);
+
+    const cdEntry1 = buildCentralDirHeader('dataset_large.parquet');
+    const cdEntry2 = buildCentralDirHeader('weights_8gb.bin');
+    const cdBuffer = Buffer.concat([cdEntry1, cdEntry2]);
+
+    const centralDirOffset64 = 8_589_934_592;
+    const centralDirSize64 = cdBuffer.length;
+    const zip64EocdOffset64 = centralDirOffset64 + centralDirSize64;
+
+    const zip64Eocd = Buffer.alloc(56, 0);
+    zip64Eocd.writeUInt32LE(0x06064b50, 0);
+    zip64Eocd.writeBigUInt64LE(44n, 4);
+    zip64Eocd.writeUInt16LE(45, 12);
+    zip64Eocd.writeUInt16LE(45, 14);
+    zip64Eocd.writeUInt32LE(0, 16);
+    zip64Eocd.writeUInt32LE(0, 20);
+    zip64Eocd.writeBigUInt64LE(2n, 24);
+    zip64Eocd.writeBigUInt64LE(2n, 32);
+    zip64Eocd.writeBigUInt64LE(BigInt(centralDirSize64), 40);
+    zip64Eocd.writeBigUInt64LE(BigInt(centralDirOffset64), 48);
+
+    const zip64Locator = Buffer.alloc(20, 0);
+    zip64Locator.writeUInt32LE(0x07064b50, 0);
+    zip64Locator.writeUInt32LE(0, 4);
+    zip64Locator.writeBigUInt64LE(BigInt(zip64EocdOffset64), 8);
+    zip64Locator.writeUInt32LE(1, 16);
+
+    const standardEocd = Buffer.alloc(22, 0);
+    standardEocd.writeUInt32LE(0x06054b50, 0);
+    standardEocd.writeUInt16LE(0xffff, 4);
+    standardEocd.writeUInt16LE(0xffff, 6);
+    standardEocd.writeUInt16LE(0xffff, 8);
+    standardEocd.writeUInt16LE(0xffff, 10);
+    standardEocd.writeUInt32LE(0xffffffff, 12);
+    standardEocd.writeUInt32LE(0xffffffff, 16);
+    standardEocd.writeUInt16LE(0, 20);
+
+    const syntheticTail = new Uint8Array(
+      Buffer.concat([decoyNoise, cdBuffer, zip64Eocd, zip64Locator, standardEocd]),
+    );
+
+    const meta = parseZipEndMetadata(syntheticTail);
+    expect(meta.isZip64).toBe(true);
+    expect(meta.centralDirOffset).toBe(8_589_934_592);
+    expect(meta.totalEntries).toBe(2);
+
+    const extractedNames = extractZipFileNames(syntheticTail);
+    expect(extractedNames).toEqual(['dataset_large.parquet', 'weights_8gb.bin']);
+    expect(extractedNames).not.toContain('decoy_corrupt_entry.bin');
   });
 });

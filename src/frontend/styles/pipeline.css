@@ -260,3 +260,153 @@
 .anim-checkmark-ripple {
   animation: checkmarkRippleExpand 0.75s ease-out forwards;
 }
+
+/* ==========================================================================
+   Opening Logo Crest Choreography & Header Emblem Transition
+   ========================================================================== */
+
+@keyframes logoCrestFloatIn {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes logoOrbitRotate {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes logoStrokeDraw {
+  0% {
+    stroke-dashoffset: 160;
+    opacity: 0.25;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes logoDistributedConverge {
+  0% {
+    opacity: 0;
+    letter-spacing: 0.44em;
+    transform: translateY(10px) scale(0.96);
+    filter: blur(6px);
+  }
+  100% {
+    opacity: 1;
+    letter-spacing: 0.22em;
+    transform: translateY(0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes logoAuthorReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.95);
+    filter: blur(5px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes logoSheenSweep {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(240%) skewX(-20deg);
+  }
+}
+
+@keyframes splashProgressSweep {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.5;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes headerEmblemSettle {
+  0% {
+    transform: scale(0.86) rotate(-6deg);
+    box-shadow: 0 0 0 0 rgba(99, 102, 241, 0);
+  }
+  55% {
+    transform: scale(1.06) rotate(2deg);
+    box-shadow: 0 0 22px 2px rgba(99, 102, 241, 0.35);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  }
+}
+
+.anim-logo-crest {
+  animation: logoCrestFloatIn 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-logo-orbit {
+  animation: logoOrbitRotate 14s linear infinite;
+}
+
+.anim-logo-stroke {
+  stroke-dasharray: 160;
+  stroke-dashoffset: 160;
+  animation: logoStrokeDraw 0.95s 0.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.anim-logo-distributed {
+  animation: logoDistributedConverge 0.8s 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-logo-author {
+  animation: logoAuthorReveal 0.75s 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-logo-sheen {
+  animation: logoSheenSweep 1.15s 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-splash-progress {
+  transform-origin: left center;
+  animation: splashProgressSweep 1.85s 0.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.header-logo-emblem {
+  animation: headerEmblemSettle 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-logo-crest,
+  .anim-logo-orbit,
+  .anim-logo-stroke,
+  .anim-logo-distributed,
+  .anim-logo-author,
+  .anim-logo-sheen,
+  .anim-splash-progress,
+  .header-logo-emblem {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+  }
+}

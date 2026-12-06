@@ -3,15 +3,220 @@ import http from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import cors from 'cors';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import AdmZip from 'adm-zip';
-import { LogEntry, NodeStatus, TelemetryMessage, WorkerHeartbeat } from '../../shared/types.js';
+import multer from 'multer';
+import {
+  LogEntry,
+  NodeStatus,
+  PipelineJobRequest,
+  SelectedUploadFileInfo,
+  TelemetryMessage,
+  TelemetryPayload,
+  TelemetryType,
+  UploadStreamResponse,
+  WorkerHeartbeat,
+} from '../../shared/types.js';
 import { PipelineRunner } from './pipeline-runner.js';
-import { analyzeFileNames, extractZipFileNames } from '../../shared/file-categories.js';
+import {
+  MAX_TOTAL_ZIP_SIZE_BYTES,
+  analyzeFileNames,
+  extractZipFileNames,
+  parseZipEndMetadata,
+  validateZipUploadLimit,
+} from '../../shared/file-categories.js';
+import {
+  assertSafeFsPath,
+  assertSafeJobId,
+  copyDirectoryArtifacts,
+  getErrnoCode,
+  getErrorMessage,
+  listArchiveEntriesSafely,
+  resolveClusterWorkspaceDir,
+  resolveJobsBaseDir,
+  resolveSafeChildPath,
+  resolveSafeJobOutputDir,
+} from '../shared/runtime-helpers.js';
+
+interface WorkerHealthPayload {
+  nodeId?: string;
+  name?: string;
+  status?: NodeStatus;
+  memoryMb?: number;
+  uptimeSeconds?: number;
+}
+
+const getUploadTempDir = (): string => path.join(resolveClusterWorkspaceDir(), 'temp', 'uploads');
+const MAX_UPLOAD_FILES = 25;
+const UPLOAD_CONTENT_LENGTH_HEADROOM_BYTES = 10 * 1024 * 1024;
+const INITIAL_ZIP_TAIL_BYTES = 2 * 1024 * 1024;
+const MAX_ZIP_TAIL_BYTES = 32 * 1024 * 1024;
+const SMALL_ZIP_THRESHOLD_BYTES = 50 * 1024 * 1024;
+const ZIP_EOCD_MARGIN_BYTES = 64 * 1024;
+
+const sanitizeUploadFileName = (rawName: string): string => {
+  const base = path.basename(rawName || 'upload.zip');
+  const cleaned = base.replace(/[^a-zA-Z0-9._-]/g, '_');
+  return cleaned.length > 0 && cleaned !== '.' && cleaned !== '..' ? cleaned : 'upload.zip';
+};
+
+const cleanupUploadedFiles = (files: Express.Multer.File[]): void => {
+  for (const file of files) {
+    if (file.path) {
+      try {
+        if (fs.existsSync(file.path)) {
+          fs.unlinkSync(file.path);
+        }
+      } catch {
+        // Best-effort cleanup of rejected/partial upload
+      }
+    }
+  }
+};
+
+const collectDiskPaths = (zipFilePath?: string, zipFilePaths?: string[]): string[] => {
+  const paths: string[] = [];
+  if (Array.isArray(zipFilePaths)) {
+    for (const candidate of zipFilePaths) {
+      if (typeof candidate === 'string' && candidate.trim().length > 0 && !paths.includes(candidate)) {
+        paths.push(candidate);
+      }
+    }
+  }
+  if (typeof zipFilePath === 'string' && zipFilePath.trim().length > 0 && !paths.includes(zipFilePath)) {
+    paths.unshift(zipFilePath);
+  }
+  return paths;
+};
+
+const readZipTailEntries = (safeZipPath: string, fileSize: number): string[] => {
+  if (fileSize <= 0) {
+    return [];
+  }
+  const fd = fs.openSync(safeZipPath, 'r');
+  try {
+    const initialSize = Math.min(fileSize, INITIAL_ZIP_TAIL_BYTES);
+    const initialBuffer = Buffer.alloc(initialSize);
+    fs.readSync(fd, initialBuffer, 0, initialSize, fileSize - initialSize);
+
+    const endMeta = parseZipEndMetadata(new Uint8Array(initialBuffer));
+    const neededFromOffset =
+      typeof endMeta?.centralDirOffset === 'number' && endMeta.centralDirOffset >= 0
+        ? fileSize - endMeta.centralDirOffset
+        : 0;
+    const neededFromSize =
+      typeof endMeta?.centralDirSize === 'number' && endMeta.centralDirSize > 0
+        ? endMeta.centralDirSize + ZIP_EOCD_MARGIN_BYTES
+        : 0;
+    const targetTailSize = Math.min(
+      fileSize,
+      MAX_ZIP_TAIL_BYTES,
+      Math.max(initialSize, neededFromOffset, neededFromSize),
+    );
+
+    if (targetTailSize > initialSize) {
+      const fullTailBuffer = Buffer.alloc(targetTailSize);
+      fs.readSync(fd, fullTailBuffer, 0, targetTailSize, fileSize - targetTailSize);
+      return extractZipFileNames(new Uint8Array(fullTailBuffer));
+    }
+
+    return extractZipFileNames(new Uint8Array(initialBuffer));
+  } finally {
+    fs.closeSync(fd);
+  }
+};
+
+const inspectArchiveOnDisk = (rawPath: string, allowSmallAdmZip: boolean): string[] => {
+  const safeZipPath = assertSafeFsPath(rawPath, 'zipFilePath');
+  if (!fs.existsSync(safeZipPath)) {
+    return [];
+  }
+
+  let entries: string[] = [];
+  const isNonZip = /\.(rar|tar|gz|7z)$/i.test(safeZipPath);
+  if (isNonZip && process.platform === 'win32') {
+    try {
+      entries = listArchiveEntriesSafely(safeZipPath);
+    } catch (err: unknown) {
+      console.warn('Native tar listing failed for non-zip archive:', err);
+    }
+  }
+
+  if (entries.length === 0) {
+    const stat = fs.statSync(safeZipPath);
+    if (allowSmallAdmZip && stat.size <= SMALL_ZIP_THRESHOLD_BYTES) {
+      try {
+        const zip = new AdmZip(safeZipPath);
+        entries = zip.getEntries().filter((e) => !e.isDirectory).map((e) => e.entryName);
+      } catch {
+        // Fallback to tail slice inspection below
+      }
+    }
+    if (entries.length === 0) {
+      entries = readZipTailEntries(safeZipPath, stat.size);
+    }
+  }
+
+  return entries;
+};
+
+const inspectMultipleArchivesOnDisk = (paths: string[], allowSmallAdmZip: boolean): string[] => {
+  const merged: string[] = [];
+  for (const rawPath of paths) {
+    for (const entry of inspectArchiveOnDisk(rawPath, allowSmallAdmZip)) {
+      merged.push(entry);
+    }
+  }
+  return Array.from(new Set(merged));
+};
+
+const uploadStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => {
+    const uploadDir = getUploadTempDir();
+    fs.mkdirSync(uploadDir, { recursive: true });
+    cb(null, uploadDir);
+  },
+  filename: (_req, file, cb) => {
+    const safeOriginalName = sanitizeUploadFileName(file.originalname);
+    cb(null, `${Date.now()}-${crypto.randomUUID()}-${safeOriginalName}`);
+  },
+});
+
+const uploadArrayMiddleware = multer({
+  storage: uploadStorage,
+  limits: {
+    fileSize: MAX_TOTAL_ZIP_SIZE_BYTES,
+    files: MAX_UPLOAD_FILES,
+  },
+}).array('files', MAX_UPLOAD_FILES);
+
+const guardUploadContentLength = (
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction,
+): void => {
+  const contentLength = Number(req.headers['content-length']);
+  if (
+    Number.isFinite(contentLength) &&
+    contentLength > MAX_TOTAL_ZIP_SIZE_BYTES + UPLOAD_CONTENT_LENGTH_HEADROOM_BYTES
+  ) {
+    res.setHeader('Connection', 'close');
+    res.status(413).json({
+      success: false,
+      error: 'File size limit exceeded: Maximum allowed is 10.00 GB.',
+    });
+    return;
+  }
+  next();
+};
 
 const app = express();
 const server = http.createServer(app);
+server.requestTimeout = 0;
+server.headersTimeout = 0;
+server.timeout = 0;
 const wss = new WebSocketServer({ server });
 
 const PORT = Number(process.env.PORT) || 5050;
@@ -19,6 +224,11 @@ const WORKER1_URL = process.env.WORKER1_URL || 'http://localhost:5051';
 const WORKER2_URL = process.env.WORKER2_URL || 'http://localhost:5052';
 const WORKER3_URL = process.env.WORKER3_URL || 'http://localhost:5053';
 
+app.use((req, res, next) => {
+  req.setTimeout(0);
+  res.setTimeout(0);
+  next();
+});
 app.use(cors());
 app.use(express.json({ limit: '100mb' }));
 app.use(express.urlencoded({ extended: true, limit: '100mb' }));
@@ -46,9 +256,9 @@ wss.on('connection', (ws) => {
   });
 });
 
-function broadcast(type: string, data: any) {
+const broadcast = (type: TelemetryType, data: TelemetryPayload): void => {
   const message: TelemetryMessage = {
-    type: type as any,
+    type,
     timestamp: Date.now(),
     data,
   };
@@ -58,9 +268,13 @@ function broadcast(type: string, data: any) {
       client.send(payload);
     }
   }
-}
+};
 
-function log(source: 'ORCHESTRATOR' | 'WORKER_1' | 'WORKER_2' | 'WORKER_3' | 'SYSTEM', level: 'info' | 'warn' | 'error' | 'success', message: string) {
+const log = (
+  source: 'ORCHESTRATOR' | 'WORKER_1' | 'WORKER_2' | 'WORKER_3' | 'SYSTEM',
+  level: 'info' | 'warn' | 'error' | 'success',
+  message: string,
+): void => {
   const entry: LogEntry = {
     id: crypto.randomUUID(),
     timestamp: new Date().toLocaleTimeString(),
@@ -69,15 +283,20 @@ function log(source: 'ORCHESTRATOR' | 'WORKER_1' | 'WORKER_2' | 'WORKER_3' | 'SY
     message,
   };
   broadcast('CONSOLE_LOG', entry);
-}
+};
 
 const runner = new PipelineRunner({ broadcast, log }, { w1: WORKER1_URL, w2: WORKER2_URL, w3: WORKER3_URL });
 
 app.post('/api/telemetry', (req, res) => {
-  const { type, data, source = 'SYSTEM' } = req.body;
+  const { type, data, source = 'SYSTEM' } = req.body as {
+    type: TelemetryType;
+    data: TelemetryPayload;
+    source?: LogEntry['source'];
+  };
   broadcast(type, data);
-  if (data?.message) {
-    log(source, data.status === 'error' ? 'error' : 'info', data.message);
+  if (data && !Array.isArray(data) && typeof data.message === 'string') {
+    const safeSource = source === 'CLIENT' ? 'SYSTEM' : source;
+    log(safeSource, data.status === 'error' ? 'error' : 'info', data.message);
   }
   res.json({ received: true });
 });
@@ -87,7 +306,7 @@ app.get('/api/health', async (req, res) => {
     try {
       const resp = await fetch(`${url}/health`, { signal: AbortSignal.timeout(1500) });
       if (resp.ok) {
-        const d = (await resp.json()) as any;
+        const d = (await resp.json()) as WorkerHealthPayload;
         return {
           nodeId: d.nodeId || `worker-${port}`,
           name: d.name || name,
@@ -133,10 +352,15 @@ app.get('/api/health', async (req, res) => {
   });
 });
 
+app.get('/api/default-export-path', (_req, res) => {
+  const defaultExportPath = path.join(os.homedir(), 'Downloads', 'CategorizedPipelineExports');
+  res.json({ success: true, path: defaultExportPath });
+});
+
 app.post('/api/generate-sample-zip', async (req, res) => {
   try {
     const sizeMb = Number(req.body.sizeMb) || 10;
-    const tempDir = path.resolve(process.cwd(), 'temp', 'samples');
+    const tempDir = path.join(resolveClusterWorkspaceDir(), 'temp', 'samples');
     fs.mkdirSync(tempDir, { recursive: true });
 
     const zip = new AdmZip();
@@ -252,54 +476,85 @@ app.post('/api/generate-sample-zip', async (req, res) => {
       l2Clones: analysis.l2Clones,
       l3Clones: analysis.l3Clones,
     });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+  } catch (error: unknown) {
+    res.status(500).json({ success: false, error: getErrorMessage(error) });
   }
+});
+
+app.post('/api/upload', guardUploadContentLength, (req, res) => {
+  req.setTimeout(0);
+  res.setTimeout(0);
+
+  uploadArrayMiddleware(req, res, (err: unknown) => {
+    const uploadedFiles = Array.isArray(req.files) ? req.files : [];
+
+    if (err) {
+      cleanupUploadedFiles(uploadedFiles);
+      if (err instanceof multer.MulterError) {
+        res.setHeader('Connection', 'close');
+        const message =
+          err.code === 'LIMIT_FILE_SIZE'
+            ? 'File size limit exceeded: Maximum allowed is 10.00 GB.'
+            : err.message;
+        return res.status(413).json({ success: false, error: message });
+      }
+      return res.status(500).json({ success: false, error: getErrorMessage(err) });
+    }
+
+    if (uploadedFiles.length === 0) {
+      return res.status(400).json({ success: false, error: 'No files uploaded.' });
+    }
+
+    try {
+      const files: SelectedUploadFileInfo[] = uploadedFiles.map((f) => ({
+        filePath: f.path,
+        fileName: f.originalname,
+        sizeBytes: f.size,
+      }));
+      const totalBytes = files.reduce((sum, f) => sum + f.sizeBytes, 0);
+      const limitCheck = validateZipUploadLimit(totalBytes);
+      if (!limitCheck.valid) {
+        cleanupUploadedFiles(uploadedFiles);
+        res.setHeader('Connection', 'close');
+        return res.status(413).json({
+          success: false,
+          error: limitCheck.error || 'File size limit exceeded: Maximum allowed is 10.00 GB.',
+        });
+      }
+
+      const filePaths = files.map((f) => f.filePath);
+      const primaryFilePath = filePaths[0];
+      const entries = inspectMultipleArchivesOnDisk(filePaths, false);
+      const analysis = analyzeFileNames(entries);
+
+      const responsePayload: UploadStreamResponse = {
+        success: true,
+        files,
+        filePaths,
+        primaryFilePath,
+        totalBytes,
+        analysis,
+      };
+      return res.status(200).json(responsePayload);
+    } catch (inspectErr: unknown) {
+      cleanupUploadedFiles(uploadedFiles);
+      return res.status(500).json({ success: false, error: getErrorMessage(inspectErr) });
+    }
+  });
 });
 
 app.post('/api/inspect-zip', async (req, res) => {
   try {
-    const { zipBase64, zipFilePath } = req.body;
+    const { zipBase64, zipFilePath, zipFilePaths } = (req.body || {}) as {
+      zipBase64?: string;
+      zipFilePath?: string;
+      zipFilePaths?: string[];
+    };
+    const diskPaths = collectDiskPaths(zipFilePath, zipFilePaths);
     let entries: string[] = [];
 
-    if (zipFilePath && fs.existsSync(zipFilePath)) {
-      const isNonZip = /\.(rar|tar|gz|7z)$/i.test(zipFilePath);
-      if (isNonZip && process.platform === 'win32') {
-        try {
-          const { execSync } = await import('node:child_process');
-          const raw = execSync(`tar -tf "${zipFilePath}"`, { encoding: 'utf-8', timeout: 8000 });
-          entries = raw
-            .split(/\r?\n/)
-            .map((s) => s.trim())
-            .filter((s) => s && !s.endsWith('/'));
-        } catch (err) {
-          console.warn('Native tar listing failed for non-zip archive:', err);
-        }
-      }
-
-      if (entries.length === 0) {
-        const stat = fs.statSync(zipFilePath);
-        if (stat.size <= 50 * 1024 * 1024) {
-          try {
-            const zip = new AdmZip(zipFilePath);
-            entries = zip.getEntries().filter((e) => !e.isDirectory).map((e) => e.entryName);
-          } catch {
-            // fallback below
-          }
-        }
-        if (entries.length === 0) {
-          // Large file (up to 10GB): read only the last 2MB tail via file descriptor
-          const fd = fs.openSync(zipFilePath, 'r');
-          try {
-            const tailSize = Math.min(stat.size, 2 * 1024 * 1024);
-            const tailBuffer = Buffer.alloc(tailSize);
-            fs.readSync(fd, tailBuffer, 0, tailSize, stat.size - tailSize);
-            entries = extractZipFileNames(new Uint8Array(tailBuffer));
-          } finally {
-            fs.closeSync(fd);
-          }
-        }
-      }
+    if (diskPaths.length > 0) {
+      entries = inspectMultipleArchivesOnDisk(diskPaths, true);
     } else if (zipBase64) {
       const buffer = Buffer.from(zipBase64, 'base64');
       const zip = new AdmZip(buffer);
@@ -315,40 +570,84 @@ app.post('/api/inspect-zip', async (req, res) => {
       fileNames: entries,
       analysis,
     });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch (err: unknown) {
+    res.status(500).json({ success: false, error: getErrorMessage(err) });
   }
 });
 
 app.post('/api/jobs', async (req, res) => {
-  const {
-    zipBase64,
-    zipFilePath,
-    speedMultiplier = 1,
-    injectFailure = false,
-    originalFileName = 'upload.zip',
-    originalSizeBytes,
-    outputMode = 'SEPARATE_ZIPS',
-  } = req.body;
+  try {
+    const {
+      zipBase64,
+      zipFilePath,
+      zipFilePaths,
+      speedMultiplier = 1,
+      injectFailure = false,
+      originalFileName = 'upload.zip',
+      originalSizeBytes,
+      outputMode = 'SEPARATE_ZIPS',
+    } = (req.body || {}) as PipelineJobRequest;
 
-  const jobId = crypto.randomUUID();
-  res.json({ success: true, jobId, message: 'Pipeline initiated' });
+    const diskPaths = collectDiskPaths(zipFilePath, zipFilePaths);
+    let validatedTotalBytes =
+      typeof originalSizeBytes === 'number' && Number.isFinite(originalSizeBytes)
+        ? originalSizeBytes
+        : undefined;
 
-  runner.runPipeline({
-    jobId,
-    zipBase64,
-    zipFilePath,
-    speedMultiplier,
-    injectFailure,
-    originalFileName,
-    originalSizeBytes,
-    outputMode,
-  });
+    if (diskPaths.length > 0) {
+      let diskTotalBytes = 0;
+      for (const rawPath of diskPaths) {
+        const safePath = assertSafeFsPath(rawPath, 'zipFilePath');
+        if (fs.existsSync(safePath)) {
+          diskTotalBytes += fs.statSync(safePath).size;
+        }
+      }
+      validatedTotalBytes =
+        validatedTotalBytes === undefined
+          ? diskTotalBytes
+          : Math.max(validatedTotalBytes, diskTotalBytes);
+    }
+
+    if (validatedTotalBytes !== undefined && validatedTotalBytes > MAX_TOTAL_ZIP_SIZE_BYTES) {
+      const limitCheck = validateZipUploadLimit(validatedTotalBytes);
+      return res.status(413).json({
+        success: false,
+        error: limitCheck.error || 'File size limit exceeded: Maximum allowed is 10.00 GB.',
+      });
+    }
+
+    const jobId = crypto.randomUUID();
+    res.json({ success: true, jobId, message: 'Pipeline initiated' });
+
+    const effectiveZipFilePath = zipFilePath || (diskPaths.length > 0 ? diskPaths[0] : undefined);
+    const effectiveZipFilePaths = diskPaths.length > 0 ? diskPaths : undefined;
+
+    runner.runPipeline({
+      jobId,
+      zipBase64,
+      zipFilePath: effectiveZipFilePath,
+      zipFilePaths: effectiveZipFilePaths,
+      speedMultiplier,
+      injectFailure,
+      originalFileName,
+      originalSizeBytes: validatedTotalBytes ?? originalSizeBytes,
+      outputMode,
+    });
+  } catch (err: unknown) {
+    res.status(400).json({ success: false, error: getErrorMessage(err) });
+  }
 });
 
 app.get('/api/download/:jobId', (req, res) => {
-  const { jobId } = req.params;
-  const jobDir = path.resolve(process.cwd(), 'temp', 'jobs', jobId, 'output');
+  let jobDir: string;
+  try {
+    const safeJobId = assertSafeJobId(req.params.jobId);
+    const jobsBaseDir = resolveJobsBaseDir();
+    jobDir = resolveSafeChildPath(jobsBaseDir, path.join(safeJobId, 'output'));
+  } catch (err: unknown) {
+    return res.status(400).send(getErrorMessage(err));
+  }
+
   if (!fs.existsSync(jobDir)) {
     return res.status(404).send('Job output not found');
   }
@@ -362,7 +661,43 @@ app.get('/api/download/:jobId', (req, res) => {
     return res.status(404).send('ZIP artifact not found');
   }
 
-  res.download(path.join(jobDir, zipFile), zipFile);
+  const targetFilePath = resolveSafeChildPath(jobDir, zipFile);
+  const stat = fs.statSync(targetFilePath);
+  const totalSize = stat.size;
+
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Accel-Buffering', 'no');
+
+  const rangeHeader = req.headers.range;
+  if (typeof rangeHeader === 'string' && rangeHeader.startsWith('bytes=')) {
+    const [rawStart, rawEnd] = rangeHeader.replace(/^bytes=/, '').split('-');
+    const start = rawStart ? Number.parseInt(rawStart, 10) : 0;
+    const end = rawEnd ? Number.parseInt(rawEnd, 10) : totalSize - 1;
+    if (
+      Number.isNaN(start) ||
+      Number.isNaN(end) ||
+      start < 0 ||
+      end >= totalSize ||
+      start > end
+    ) {
+      res.setHeader('Content-Range', `bytes */${totalSize}`);
+      return res.status(416).end();
+    }
+    const chunkSize = end - start + 1;
+    res.writeHead(206, {
+      'Content-Range': `bytes ${start}-${end}/${totalSize}`,
+      'Accept-Ranges': 'bytes',
+      'Content-Length': String(chunkSize),
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="${path.basename(zipFile)}"`,
+      'X-Content-Type-Options': 'nosniff',
+      'X-Accel-Buffering': 'no',
+    });
+    return fs.createReadStream(targetFilePath, { start, end }).pipe(res);
+  }
+
+  return res.download(targetFilePath, zipFile);
 });
 
 app.post('/api/reset', (req, res) => {
@@ -374,57 +709,38 @@ app.post('/api/reset', (req, res) => {
 app.post('/api/export-destination', async (req, res) => {
   try {
     const { destinationPath, reveal = true } = req.body;
-    let jobId = req.body.jobId;
-    if (!destinationPath) {
-      return res.status(400).json({ success: false, error: 'Missing destinationPath parameter' });
+    const safeDestination = assertSafeFsPath(destinationPath, 'destinationPath');
+    const jobsBaseDir = resolveJobsBaseDir();
+
+    let safeJobId: string;
+    let jobDir: string;
+    try {
+      const resolved = resolveSafeJobOutputDir(jobsBaseDir, req.body.jobId);
+      safeJobId = resolved.jobId;
+      jobDir = resolved.outputDir;
+    } catch (err: unknown) {
+      const msg = getErrorMessage(err);
+      const status = msg.includes('Access Denied') ? 400 : 400;
+      return res.status(status).json({ success: false, error: msg });
     }
 
-    const jobsBaseDir = path.resolve(process.cwd(), 'temp', 'jobs');
-    if (!jobId || jobId === 'latest') {
-      if (fs.existsSync(jobsBaseDir)) {
-        const jobs = fs.readdirSync(jobsBaseDir).filter((d) => fs.existsSync(path.join(jobsBaseDir, d, 'output')));
-        if (jobs.length > 0) {
-          jobs.sort(
-            (a, b) =>
-              fs.statSync(path.join(jobsBaseDir, b, 'output')).mtimeMs -
-              fs.statSync(path.join(jobsBaseDir, a, 'output')).mtimeMs
-          );
-          jobId = jobs[0];
-        }
-      }
-    }
-
-    if (!jobId) {
-      return res.status(400).json({ success: false, error: 'No active or recent job found to export' });
-    }
-
-    const jobDir = path.resolve(jobsBaseDir, jobId, 'output');
     if (!fs.existsSync(jobDir)) {
       return res.status(404).json({ success: false, error: 'Job output artifact not found' });
     }
 
-    fs.mkdirSync(destinationPath, { recursive: true });
-    const files = fs.readdirSync(jobDir);
-    const copiedFiles: string[] = [];
-
-    for (const file of files) {
-      const src = path.join(jobDir, file);
-      const dest = path.join(destinationPath, file);
-      fs.copyFileSync(src, dest);
-      copiedFiles.push(file);
-    }
+    const copiedFiles = copyDirectoryArtifacts(jobDir, safeDestination);
 
     broadcast('DESTINATION_EXPORTED', {
-      jobId,
-      destinationPath,
+      jobId: safeJobId,
+      destinationPath: safeDestination,
       copiedFiles,
       timestamp: Date.now(),
     });
 
-    log('ORCHESTRATOR', 'success', `Layer 4 Destination Export completed: ${copiedFiles.length} artifacts written to ${destinationPath}`);
+    log('ORCHESTRATOR', 'success', `Layer 4 Destination Export completed: ${copiedFiles.length} artifacts written to ${safeDestination}`);
 
     if (reveal && process.platform === 'win32' && copiedFiles.length > 0) {
-      const targetFile = path.join(destinationPath, copiedFiles[0]);
+      const targetFile = resolveSafeChildPath(safeDestination, copiedFiles[0]);
       try {
         const { spawn } = await import('node:child_process');
         spawn('explorer.exe', ['/select,', targetFile], { detached: true, stdio: 'ignore' });
@@ -433,28 +749,31 @@ app.post('/api/export-destination', async (req, res) => {
       }
     }
 
-    return res.json({ success: true, jobId, destinationPath, copiedFiles });
-  } catch (error: any) {
-    return res.status(500).json({ success: false, error: error.message });
+    return res.json({ success: true, jobId: safeJobId, destinationPath: safeDestination, copiedFiles });
+  } catch (error: unknown) {
+    return res.status(500).json({ success: false, error: getErrorMessage(error) });
   }
 });
 
 app.post('/api/reveal-explorer', async (req, res) => {
   try {
-    const { filePath } = req.body;
-    if (!filePath || !fs.existsSync(filePath)) {
+    const safePath = assertSafeFsPath(req.body?.filePath, 'filePath');
+    if (!fs.existsSync(safePath)) {
       return res.status(404).json({ success: false, error: 'Target path does not exist' });
     }
+    const canonicalPath = fs.realpathSync(safePath);
 
     if (process.platform === 'win32') {
       const { spawn } = await import('node:child_process');
-      spawn('explorer.exe', [`/select,${filePath}`], { detached: true, stdio: 'ignore' });
+      spawn('explorer.exe', ['/select,', canonicalPath], { detached: true, stdio: 'ignore' });
     }
 
-    broadcast('EXPLORER_REVEALED', { filePath, timestamp: Date.now() });
-    return res.json({ success: true, filePath });
-  } catch (error: any) {
-    return res.status(500).json({ success: false, error: error.message });
+    broadcast('EXPLORER_REVEALED', { filePath: canonicalPath, timestamp: Date.now() });
+    return res.json({ success: true, filePath: canonicalPath });
+  } catch (error: unknown) {
+    const msg = getErrorMessage(error);
+    const statusCode = msg.startsWith('Invalid ') ? 400 : 500;
+    return res.status(statusCode).json({ success: false, error: msg });
   }
 });
 
@@ -464,8 +783,8 @@ setInterval(async () => {
       try {
         const resp = await fetch(`${url}/health`, { signal: AbortSignal.timeout(800) });
         if (resp.ok) {
-          const d = (await resp.json()) as any;
-          return { nodeId: id, name, port, status: d.status as NodeStatus, memoryMb: d.memoryMb, uptimeSeconds: d.uptimeSeconds };
+          const d = (await resp.json()) as WorkerHealthPayload;
+          return { nodeId: id, name, port, status: d.status || 'idle', memoryMb: d.memoryMb || 0, uptimeSeconds: d.uptimeSeconds || 0 };
         }
       } catch {}
       return { nodeId: id, name, port, status: 'offline' as NodeStatus, memoryMb: 0, uptimeSeconds: 0 };
@@ -488,8 +807,8 @@ if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
     console.log(`[Orchestrator Hub] Running on http://localhost:${PORT}`);
     console.log(`[WebSocket Telemetry Hub] Listening on ws://localhost:${PORT}`);
   });
-  server.on('error', (err: any) => {
-    if (err.code === 'EADDRINUSE') {
+  server.on('error', (err: unknown) => {
+    if (getErrnoCode(err) === 'EADDRINUSE') {
       console.warn(`[Orchestrator Hub] Port ${PORT} is in use; connected to active cluster node.`);
     } else {
       console.error('[Orchestrator Hub] Server error:', err);

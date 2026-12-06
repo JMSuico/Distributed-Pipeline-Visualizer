@@ -24,18 +24,28 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
       <div className="max-w-[1440px] mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3">
         {/* Left: Identity */}
         <div className="flex items-center gap-3.5">
-          <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-500/10 via-indigo-500/15 to-purple-500/15 border border-indigo-200/90 flex items-center justify-center text-indigo-600 shadow-sm shrink-0">
-            <svg className="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+          <div
+            className="header-logo-emblem group relative overflow-hidden w-10 h-10 rounded-lg bg-gradient-to-br from-blue-500/15 via-indigo-500/20 to-purple-500/20 border border-indigo-300/90 flex items-center justify-center text-indigo-600 shadow-sm shrink-0 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-105 hover:shadow-md hover:border-indigo-400"
+            title="DISTRIBUTED by JM Suico"
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-700 bg-gradient-to-r from-transparent via-white/50 to-transparent skew-x-[-20deg]"
+            />
+            <svg className="relative w-5 h-5 text-indigo-600 transition-transform duration-300 group-hover:scale-110" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
               <path d="M13 10V3L4 14h7v7l9-11h-7z" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h1 className="font-display font-bold text-base text-slate-900 tracking-tight">
                 Distributed Pipeline Visualizer
               </h1>
               <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-gradient-to-r from-blue-50 to-purple-50 text-indigo-700 border border-indigo-200/80 uppercase tracking-wide">
                 PD-101 Midterms to Finals
+              </span>
+              <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-slate-900 text-cyan-200 border border-slate-700 tracking-wide">
+                DISTRIBUTED by JM Suico
               </span>
             </div>
             <p className="text-[11px] font-mono text-slate-500 tracking-wider uppercase mt-0.5">

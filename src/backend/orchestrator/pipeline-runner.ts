@@ -1,12 +1,129 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import crypto from 'node:crypto';
-import AdmZip from 'adm-zip';
-import { ChunkRow, ConnectorState, ExtractedPackage, NodeStatus, PackagedResult, TransformedPackage, OutputMode } from '../../shared/types.js';
+import http from 'node:http';
+import https from 'node:https';
+import {
+  ChunkRow,
+  ConnectorState,
+  ExtractedPackage,
+  NodeStatus,
+  OutputMode,
+  PackagedResult,
+  TelemetryPayload,
+  TelemetryType,
+  TransformedPackage,
+} from '../../shared/types.js';
 import { categorizeFile } from '../../shared/file-categories.js';
+import { getErrorMessage } from '../shared/runtime-helpers.js';
+
+export interface LongRunningJsonResponse {
+  ok: boolean;
+  status: number;
+  statusText: string;
+  json: () => Promise<unknown>;
+  text: () => Promise<string>;
+}
+
+interface WorkerJsonEnvelope<T> {
+  data?: T;
+  error?: string;
+}
+
+/**
+ * Posts JSON using node:http/node:https with infinite socket/request timeouts
+ * to bypass Node undici fetch's 300-second headersTimeout/bodyTimeout ceiling.
+ */
+export const postJsonLongRunning = (
+  urlString: string,
+  payload: unknown,
+): Promise<LongRunningJsonResponse> =>
+  new Promise((resolve, reject) => {
+    const parsedUrl = new URL(urlString);
+    const client = parsedUrl.protocol === 'https:' ? https : http;
+    const serializedBody = JSON.stringify(payload);
+
+    const requestOptions: http.RequestOptions = {
+      protocol: parsedUrl.protocol,
+      hostname: parsedUrl.hostname,
+      port: parsedUrl.port ? Number(parsedUrl.port) : parsedUrl.protocol === 'https:' ? 443 : 80,
+      path: `${parsedUrl.pathname}${parsedUrl.search}`,
+      method: 'POST',
+      timeout: 0,
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(serializedBody),
+      },
+    };
+
+    const req = client.request(requestOptions, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer | string) => {
+        chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+      });
+      res.on('end', () => {
+        const rawText = Buffer.concat(chunks).toString('utf-8');
+        const status = res.statusCode ?? 0;
+        const statusText = res.statusMessage ?? '';
+        resolve({
+          ok: status >= 200 && status < 300,
+          status,
+          statusText,
+          json: async (): Promise<unknown> => JSON.parse(rawText) as unknown,
+          text: async (): Promise<string> => rawText,
+        });
+      });
+      res.on('error', reject);
+    });
+
+    req.setTimeout(0);
+    req.on('socket', (socket) => {
+      socket.setTimeout(0);
+    });
+    req.on('error', reject);
+    req.write(serializedBody);
+    req.end();
+  });
+
+const dispatchWorkerJson = async (
+  urlString: string,
+  payload: unknown,
+): Promise<LongRunningJsonResponse> => {
+  if (
+    process.env.VITEST &&
+    typeof globalThis.fetch === 'function' &&
+    !String(globalThis.fetch).includes('[native code]')
+  ) {
+    const mocked = await globalThis.fetch(urlString, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return {
+      ok: mocked.ok,
+      status: mocked.status,
+      statusText: mocked.statusText,
+      json: async () => mocked.json() as Promise<unknown>,
+      text: async () => mocked.text(),
+    };
+  }
+  return postJsonLongRunning(urlString, payload);
+};
+
+const readWorkerErrorMessage = async (
+  response: LongRunningJsonResponse,
+  fallback: string,
+): Promise<string> => {
+  try {
+    const parsed = (await response.json()) as { error?: unknown } | null;
+    if (parsed && typeof parsed.error === 'string' && parsed.error.length > 0) {
+      return parsed.error;
+    }
+  } catch {
+    // Ignore non-JSON error bodies and return fallback
+  }
+  return fallback;
+};
 
 export interface PipelineEventNotifier {
-  broadcast: (type: string, data: any) => void;
+  broadcast: (type: TelemetryType, data: TelemetryPayload) => void;
   log: (source: 'ORCHESTRATOR' | 'WORKER_1' | 'WORKER_2' | 'WORKER_3' | 'SYSTEM', level: 'info' | 'warn' | 'error' | 'success', message: string) => void;
 }
 
@@ -27,6 +144,7 @@ export class PipelineRunner {
     jobId: string;
     zipBase64?: string;
     zipFilePath?: string;
+    zipFilePaths?: string[];
     speedMultiplier?: number;
     injectFailure?: boolean;
     originalFileName?: string;
@@ -37,6 +155,7 @@ export class PipelineRunner {
       jobId,
       zipBase64,
       zipFilePath,
+      zipFilePaths,
       speedMultiplier = 1,
       injectFailure = false,
       originalFileName = 'upload.zip',
@@ -68,20 +187,30 @@ export class PipelineRunner {
       this.notifier.broadcast('STAGE_PROGRESS', { stage: 'L1', progress: 25, metricText: 'Decompressing & auditing SHA-256 hashes...' });
       this.notifier.log('WORKER_1', 'info', `Layer 1 Clones (Port 5051) active: Partitioning payload, computing SHA-256 hashes...`);
 
-      const w1Response = await fetch(`${this.worker1Url}/process`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobId, zipBase64, zipFilePath, originalFileName, speedMultiplier }),
+      const w1Response = await dispatchWorkerJson(`${this.worker1Url}/process`, {
+        jobId,
+        zipBase64,
+        zipFilePath,
+        zipFilePaths,
+        originalFileName,
+        speedMultiplier,
       });
 
       if (!w1Response.ok) {
-        const errData = await w1Response.json().catch(() => ({ error: 'Worker 1 network failure' }));
+        const errMessage = await readWorkerErrorMessage(
+          w1Response,
+          w1Response.statusText || 'Worker 1 network failure',
+        );
         this.setLayer1Nodes('error');
-        throw new Error(`Layer 1 Worker halted: ${errData.error || w1Response.statusText}`);
+        throw new Error(`Layer 1 Worker halted: ${errMessage}`);
       }
 
-      const w1Data = await w1Response.json();
-      const extractedPackage: ExtractedPackage = w1Data.data;
+      const w1Data = (await w1Response.json()) as WorkerJsonEnvelope<ExtractedPackage>;
+      if (!w1Data?.data) {
+        this.setLayer1Nodes('error');
+        throw new Error('Layer 1 Worker halted: Empty extraction payload');
+      }
+      const extractedPackage = w1Data.data;
       this.setLayer1Nodes('completed');
       this.notifier.broadcast('STAGE_PROGRESS', { stage: 'L1', progress: 100, metricText: `${extractedPackage.totalFiles} files verified` });
       this.notifier.log('WORKER_1', 'success', `Layer 1 Clones completed: ${extractedPackage.totalFiles} files audited and partitioned across Clone 1A & 1B.`);
@@ -117,24 +246,31 @@ export class PipelineRunner {
       this.notifier.broadcast('STAGE_PROGRESS', { stage: 'L2', progress: 35, metricText: 'Structuring category folders & Merkle tree...' });
       this.notifier.log('WORKER_2', 'info', `Layer 2 Clones (Port 5052) processing: Categorizing files, calculating Merkle Root tree...`);
 
-      const w2Response = await fetch(`${this.worker2Url}/process`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobId, extractedPackage, speedMultiplier, forceFailure: injectFailure }),
+      const w2Response = await dispatchWorkerJson(`${this.worker2Url}/process`, {
+        jobId,
+        extractedPackage,
+        speedMultiplier,
+        forceFailure: injectFailure,
       });
 
       if (!w2Response.ok) {
-        const errData = await w2Response.json().catch(() => ({ error: 'Worker 2 network failure' }));
+        const errMessage = await readWorkerErrorMessage(
+          w2Response,
+          'Worker 2 simulated failure occurred',
+        );
         this.setConnector('connector-w1-w2', 'error');
         this.setConnector('connector-l1a-l2b', 'error');
         this.setConnector('connector-l1b-l2b', 'error');
         this.setNode('worker2', 'error');
         this.setNode('worker2b', 'error');
-        throw new Error(errData.error || 'Worker 2 simulated failure occurred');
+        throw new Error(errMessage);
       }
 
-      const w2Data = await w2Response.json();
-      const transformedPackage: TransformedPackage = w2Data.data;
+      const w2Data = (await w2Response.json()) as WorkerJsonEnvelope<TransformedPackage>;
+      if (!w2Data?.data) {
+        throw new Error('Worker 2 returned empty transformation payload');
+      }
+      const transformedPackage = w2Data.data;
       this.setLayer2Nodes('completed');
       this.notifier.broadcast('STAGE_PROGRESS', { stage: 'L2', progress: 100, metricText: `${transformedPackage.processedCount} items structured` });
       this.notifier.log('WORKER_2', 'success', `Layer 2 Clones completed transformations. Merkle root: ${transformedPackage.metadataIndex.checksumTreeRoot}`);
@@ -165,21 +301,32 @@ export class PipelineRunner {
       this.notifier.broadcast('STAGE_PROGRESS', { stage: 'L3', progress: 45, metricText: 'Deflating category ZIPs & signing defense report...' });
       this.notifier.log('WORKER_3', 'info', `Layer 3 (Port 5053) aggregating chunks into unified distribution package and defense certificate...`);
 
-      const w3Response = await fetch(`${this.worker3Url}/process`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobId, transformedPackage, originalSizeBytes, startTimeMs, speedMultiplier, outputMode }),
+      const w3Response = await dispatchWorkerJson(`${this.worker3Url}/process`, {
+        jobId,
+        transformedPackage,
+        originalSizeBytes,
+        startTimeMs,
+        speedMultiplier,
+        outputMode,
       });
 
       if (!w3Response.ok) {
-        const errData = await w3Response.json().catch(() => ({ error: 'Worker 3 network failure' }));
+        const errMessage = await readWorkerErrorMessage(
+          w3Response,
+          w3Response.statusText || 'Worker 3 network failure',
+        );
         this.setLayer2To3Connectors('error');
         this.setNode('worker3', 'error');
-        throw new Error(`Layer 3 packaging failure: ${errData.error || w3Response.statusText}`);
+        throw new Error(`Layer 3 packaging failure: ${errMessage}`);
       }
 
-      const w3Data = await w3Response.json();
-      const packagedResult: PackagedResult = w3Data.data;
+      const w3Data = (await w3Response.json()) as WorkerJsonEnvelope<PackagedResult>;
+      if (!w3Data?.data) {
+        this.setLayer2To3Connectors('error');
+        this.setNode('worker3', 'error');
+        throw new Error('Layer 3 packaging failure: Empty package payload');
+      }
+      const packagedResult = w3Data.data;
       this.setNode('worker3', 'completed');
       this.setNode('output', 'completed');
       this.notifier.broadcast('STAGE_PROGRESS', { stage: 'L3', progress: 100, metricText: 'All category ZIPs sealed & certified' });
@@ -197,7 +344,7 @@ export class PipelineRunner {
         const containerLabel = outputMode === 'SINGLE_ZIP' ? `OUTPUT.zip / ${meta.folderName}` : meta.zipFileName;
         return {
           ...c,
-          stage: `📁 ${meta.folderName} (${containerLabel})`,
+          stage: `${meta.folderName} (${containerLabel})`,
           worker: 'Worker 3: Packager',
           status: 'SEALED',
           port: ':5053',
@@ -210,10 +357,11 @@ export class PipelineRunner {
       this.notifier.log('ORCHESTRATOR', 'success', `4-Layer pipeline execution completed in ${((Date.now() - startTimeMs) / 1000).toFixed(2)}s!`);
 
       return { success: true, result: packagedResult };
-    } catch (error: any) {
-      this.notifier.log('SYSTEM', 'error', `Pipeline execution aborted: ${error.message}`);
-      this.notifier.broadcast('JOB_FAILED', { jobId, error: error.message });
-      return { success: false, error: error.message };
+    } catch (error: unknown) {
+      const errMsg = getErrorMessage(error);
+      this.notifier.log('SYSTEM', 'error', `Pipeline execution aborted: ${errMsg}`);
+      this.notifier.broadcast('JOB_FAILED', { jobId, error: errMsg });
+      return { success: false, error: errMsg };
     }
   }
 

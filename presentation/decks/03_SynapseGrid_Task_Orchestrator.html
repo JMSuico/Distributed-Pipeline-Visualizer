@@ -1,0 +1,1603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SynapseGrid: Autonomous Task Orchestrator | Interactive Presentation</title>
+  <style>
+:root {
+  --bg-primary: #0B0F17;
+  --bg-panel: #111827;
+  --bg-card: #1E293B;
+  --border-subtle: #334155;
+  --text-primary: #F8FAFC;
+  --text-secondary: #E2E8F0;
+  --text-muted: #CBD5E1;
+  --accent: #F59E0B;
+  --font-heading: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --font-body: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Consolas', monospace;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 16px;
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  overflow: hidden;
+  overflow-x: hidden;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  line-height: 1.5;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+}
+
+.progress-track {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: rgba(30, 41, 59, 0.9);
+  z-index: 120;
+}
+
+.progress-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #06B6D4, #10B981, #A855F7);
+  transition: width 0.3s var(--ease-out-expo);
+  z-index: 121;
+}
+
+.deck-header {
+  position: fixed;
+  top: 0.65rem;
+  left: clamp(0.75rem, 2.5vw, 2rem);
+  right: clamp(0.75rem, 2.5vw, 2rem);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  z-index: 90;
+  pointer-events: none;
+}
+
+.header-left, .header-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  pointer-events: auto;
+}
+
+.deck-badge {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 0.3rem 0.65rem;
+  border-radius: 6px;
+  background: rgba(17, 24, 39, 0.9);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.deck-port-badge {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(51, 65, 85, 0.7);
+  padding: 0.28rem 0.55rem;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.slide-counter {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--accent);
+  background: rgba(17, 24, 39, 0.92);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  padding: 0.28rem 0.6rem;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: rgba(30, 41, 59, 0.88);
+  border: 1px solid rgba(71, 85, 105, 0.7);
+  border-radius: 6px;
+  padding: 0.3rem 0.65rem;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  white-space: nowrap;
+}
+
+.ctrl-btn:hover,
+.ctrl-btn:focus-visible {
+  background: rgba(51, 65, 85, 0.95);
+  border-color: var(--accent);
+  color: var(--text-primary);
+  outline: none;
+}
+
+.ctrl-btn.is-active {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.deck-stage {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* ============================================
+   SLIDE VIEWPORT ENFORCEMENT
+   Every slide fills exactly one viewport.
+   ============================================ */
+.slide {
+  position: absolute;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: clamp(3.3rem, 6.8vh, 4.25rem) clamp(1.25rem, 3.8vw, 3.5rem);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(10px) scale(0.99);
+  transition: opacity 0.35s var(--ease-out-expo), transform 0.35s var(--ease-out-expo), visibility 0.35s;
+}
+
+.slide.active {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  z-index: 10;
+}
+
+.slide-content {
+  width: 100%;
+  max-width: min(92vw, 1200px);
+  max-height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(0.65rem, 1.4vh, 1.15rem);
+}
+
+.slide-header {
+  border-bottom: 1px solid rgba(51, 65, 85, 0.7);
+  padding-bottom: clamp(0.4rem, 1vh, 0.7rem);
+  flex-shrink: 0;
+}
+
+.slide-category {
+  font-family: var(--font-mono);
+  font-size: clamp(0.68rem, 1vw, 0.82rem);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  margin-bottom: 0.2rem;
+}
+
+.slide-heading {
+  font-family: var(--font-heading);
+  font-size: clamp(1.25rem, 2.5vw, 1.95rem);
+  font-weight: 800;
+  line-height: 1.16;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.slide-title {
+  font-family: var(--font-heading);
+  font-size: clamp(1.65rem, 3.5vw, 2.95rem);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+  margin-bottom: clamp(0.45rem, 1.2vh, 0.85rem);
+}
+
+.slide-subtitle {
+  font-size: clamp(0.9rem, 1.55vw, 1.18rem);
+  font-weight: 400;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  margin-bottom: clamp(0.65rem, 1.5vh, 1.15rem);
+}
+
+.slide-body {
+  font-size: clamp(0.85rem, 1.35vw, 1.02rem);
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+
+.slide-caption {
+  font-size: clamp(0.72rem, 1.1vw, 0.86rem);
+  color: var(--text-muted);
+  text-align: center;
+  margin-top: 0.45rem;
+}
+
+/* ============================================
+   IMAGE CONSTRAINTS
+   ============================================ */
+.slide img,
+.slide video {
+  max-width: 100%;
+  max-height: min(50vh, 400px);
+  object-fit: contain;
+  border-radius: 6px;
+  display: block;
+}
+
+.slide img.hero-image,
+.slide img.diagram-image {
+  max-height: min(55vh, 420px);
+}
+
+.media-frame {
+  background: rgba(17, 24, 39, 0.9);
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  border-radius: 12px;
+  padding: clamp(0.4rem, 0.9vw, 0.75rem);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+/* ============================================
+   GRID & STRATEGY LAYOUTS
+   ============================================ */
+.hero-layout {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: clamp(1.25rem, 3vw, 2.5rem);
+  align-items: center;
+  width: 100%;
+}
+
+.hero-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.pill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: clamp(0.68rem, 0.95vw, 0.78rem);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid;
+  margin-bottom: clamp(0.6rem, 1.3vh, 0.95rem);
+}
+
+.pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.hero-badges-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(0.5rem, 1vw, 0.8rem);
+  width: 100%;
+}
+
+.hero-badge-card {
+  background: rgba(17, 24, 39, 0.88);
+  border: 1px solid rgba(51, 65, 85, 0.8);
+  border-radius: 10px;
+  padding: clamp(0.5rem, 1vh, 0.75rem) clamp(0.65rem, 1.2vw, 0.9rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.hero-badge-label {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.hero-badge-value {
+  font-size: clamp(0.8rem, 1.15vw, 0.94rem);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.hero-visual {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(0.85rem, 1.8vw, 1.5rem);
+  width: 100%;
+}
+
+.stretch-grid {
+  align-items: stretch;
+}
+
+.split-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: clamp(1rem, 2.2vw, 2rem);
+  width: 100%;
+  align-items: center;
+}
+
+.split-layout.asymmetric {
+  grid-template-columns: 3fr 2fr;
+}
+
+.panel-card {
+  background: rgba(17, 24, 39, 0.88);
+  border: 1px solid rgba(51, 65, 85, 0.75);
+  border-radius: 12px;
+  padding: clamp(0.75rem, 1.4vw, 1.2rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.card-heading {
+  font-size: clamp(0.95rem, 1.4vw, 1.12rem);
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.card-body {
+  font-size: clamp(0.78rem, 1.15vw, 0.92rem);
+  color: var(--text-secondary);
+  line-height: 1.48;
+}
+
+.card-meta {
+  margin-top: auto;
+  padding-top: 0.45rem;
+  border-top: 1px solid rgba(51, 65, 85, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.tag-pill {
+  display: inline-block;
+  width: fit-content;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.18rem 0.5rem;
+  border-radius: 5px;
+  border: 1px solid;
+}
+
+.comparison-card-head {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-bottom: 0.25rem;
+}
+
+.status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.comparison-list,
+.proof-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.4rem, 0.85vh, 0.65rem);
+}
+
+.comparison-item,
+.proof-point {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  font-size: clamp(0.78rem, 1.18vw, 0.93rem);
+  line-height: 1.42;
+  color: var(--text-secondary);
+}
+
+.bullet-marker {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-top: 0.46em;
+  flex-shrink: 0;
+}
+
+.comparison-footer {
+  margin-top: auto;
+  padding-top: 0.55rem;
+  border-top: 1px solid;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.showcase-media {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.callouts-stack {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.55rem, 1.1vh, 0.85rem);
+}
+
+.callout-card {
+  gap: 0.35rem;
+}
+
+.diagram-layout {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.55rem, 1.1vh, 0.85rem);
+  width: 100%;
+  min-height: 0;
+}
+
+.diagram-figure {
+  background: rgba(17, 24, 39, 0.9);
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  border-radius: 12px;
+  padding: clamp(0.45rem, 0.9vw, 0.75rem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
+.highlights-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: clamp(0.5rem, 1vw, 0.85rem);
+  width: 100%;
+}
+
+.highlight-chip {
+  background: rgba(17, 24, 39, 0.88);
+  border: 1px solid rgba(51, 65, 85, 0.8);
+  border-radius: 9px;
+  padding: 0.5rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.highlight-label {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.highlight-detail {
+  font-size: clamp(0.74rem, 1.05vw, 0.84rem);
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.cards-grid {
+  display: grid;
+  gap: clamp(0.65rem, 1.3vw, 1.1rem);
+  width: 100%;
+}
+
+.cards-grid.cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cards-grid.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.cards-grid.cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.dashboard-layout,
+.table-layout {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.65rem, 1.3vh, 1rem);
+  width: 100%;
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: clamp(0.65rem, 1.3vw, 1.1rem);
+  width: 100%;
+}
+
+.metric-card {
+  gap: 0.25rem;
+}
+
+.metric-label {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.metric-value {
+  font-family: var(--font-mono);
+  font-size: clamp(1.35rem, 2.5vw, 2.15rem);
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.metric-sublabel {
+  font-size: clamp(0.74rem, 1.05vw, 0.85rem);
+  color: var(--text-secondary);
+}
+
+.summary-banner {
+  border: 1px solid rgba(51, 65, 85, 0.8);
+  border-radius: 10px;
+  padding: clamp(0.65rem, 1.2vw, 1rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 12px;
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  background: rgba(17, 24, 39, 0.9);
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: clamp(0.76rem, 1.12vw, 0.88rem);
+}
+
+.data-table th {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  background: rgba(30, 41, 59, 0.95);
+  padding: clamp(0.5rem, 0.9vh, 0.7rem) clamp(0.6rem, 1.1vw, 0.9rem);
+  border-bottom: 1px solid rgba(51, 65, 85, 0.9);
+}
+
+.data-table td {
+  padding: clamp(0.42rem, 0.85vh, 0.65rem) clamp(0.6rem, 1.1vw, 0.9rem);
+  border-bottom: 1px solid rgba(51, 65, 85, 0.5);
+  color: var(--text-secondary);
+  line-height: 1.38;
+}
+
+.data-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.data-table tbody tr:nth-child(even) {
+  background: rgba(30, 41, 59, 0.35);
+}
+
+.code-block {
+  background: #141926;
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  border-radius: 12px;
+  padding: clamp(0.75rem, 1.5vw, 1.25rem);
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: clamp(0.74rem, 1.2vw, 0.92rem);
+  line-height: 1.55;
+  max-height: min(44vh, 360px);
+  overflow-y: auto;
+}
+
+.formula-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.formula-header {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+  border-bottom: 1px solid rgba(51, 65, 85, 0.7);
+  padding-bottom: 0.35rem;
+}
+
+.formula-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.formula-line {
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.verification-box {
+  margin-top: auto;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid;
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* ============================================
+   BOTTOM NAVIGATION & SPEAKER NOTES
+   ============================================ */
+.deck-nav {
+  position: fixed;
+  bottom: 0.65rem;
+  left: clamp(0.75rem, 2.5vw, 2rem);
+  right: clamp(0.75rem, 2.5vw, 2rem);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  z-index: 90;
+  pointer-events: none;
+}
+
+.nav-controls,
+.nav-dots {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  pointer-events: auto;
+}
+
+.nav-dots {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(51, 65, 85, 0.75);
+  border-radius: 999px;
+  padding: 0.32rem 0.65rem;
+}
+
+.nav-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.5);
+  border: none;
+  cursor: pointer;
+  transition: transform 0.25s ease, background-color 0.25s ease;
+  padding: 0;
+}
+
+.nav-dot:hover {
+  background: var(--text-secondary);
+}
+
+.nav-dot.active {
+  background: var(--accent);
+  transform: scale(1.35);
+}
+
+.slide-hint {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  pointer-events: auto;
+}
+
+.notes-drawer {
+  position: fixed;
+  left: clamp(0.75rem, 2.5vw, 2rem);
+  right: clamp(0.75rem, 2.5vw, 2rem);
+  bottom: 3.1rem;
+  max-height: 28vh;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-radius: 12px;
+  padding: 0.85rem 1.1rem;
+  z-index: 110;
+  box-shadow: 0 -10px 35px rgba(0, 0, 0, 0.55);
+  display: none;
+  flex-direction: column;
+  gap: 0.45rem;
+  overflow-y: auto;
+}
+
+.notes-drawer.open {
+  display: flex;
+}
+
+.notes-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.notes-drawer-body {
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+/* ============================================
+   ANIMATIONS BASE
+   ============================================ */
+.reveal {
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity 0.5s var(--ease-out-expo), transform 0.5s var(--ease-out-expo);
+}
+
+.slide.active .reveal {
+  opacity: 1;
+  transform: none;
+}
+
+/* ============================================
+   RESPONSIVE BREAKPOINTS
+   ============================================ */
+@media (max-width: 960px) {
+  .hero-layout {
+    grid-template-columns: 1fr;
+  }
+  .cards-grid.cols-3,
+  .cards-grid.cols-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .slide-hint,
+  .deck-port-badge {
+    display: none;
+  }
+}
+
+@media (max-height: 700px) {
+  .slide {
+    padding: clamp(2.8rem, 6vh, 3.3rem) clamp(1rem, 2.5vw, 2rem);
+  }
+  .slide-title {
+    font-size: clamp(1.35rem, 3.8vw, 2.3rem);
+  }
+  .slide-heading {
+    font-size: clamp(1.1rem, 2.2vw, 1.55rem);
+  }
+}
+
+@media (max-height: 600px) {
+  .slide-subtitle {
+    display: none;
+  }
+  .nav-dots {
+    display: none;
+  }
+  .slide-hint {
+    display: none;
+  }
+}
+
+@media (max-height: 500px) {
+  .slide {
+    padding: 2.4rem 0.85rem;
+  }
+  .slide-title {
+    font-size: clamp(1.15rem, 3.5vw, 1.75rem);
+  }
+  .slide-body {
+    font-size: clamp(0.75rem, 1.4vw, 0.95rem);
+  }
+}
+
+@media (max-width: 600px) {
+  .split-layout,
+  .split-layout.asymmetric,
+  .grid-2,
+  .cards-grid.cols-2,
+  .cards-grid.cols-3,
+  .cards-grid.cols-4,
+  .hero-badges-grid {
+    grid-template-columns: 1fr;
+  }
+  .nav-dots {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slide,
+  .reveal,
+  .progress-bar,
+  .nav-dot,
+  .ctrl-btn {
+    transition: none;
+  }
+  .reveal {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media print {
+  body {
+    overflow: visible;
+    height: auto;
+  }
+  .deck-stage {
+    height: auto;
+    overflow: visible;
+  }
+  .slide {
+    position: relative;
+    inset: auto;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: none;
+    page-break-after: always;
+    break-after: page;
+    height: 100vh;
+    overflow: hidden;
+  }
+  .deck-header,
+  .deck-nav,
+  .progress-track,
+  .progress-bar,
+  .nav-dots,
+  .notes-drawer {
+    display: none;
+  }
+  .reveal {
+    opacity: 1;
+    transform: none;
+  }
+}
+  </style>
+</head>
+<body>
+  <div class="progress-track" aria-hidden="true"></div>
+  <div id="progressBar" class="progress-bar" style="width: 6.25%;"></div>
+
+  <header class="deck-header">
+    <div class="header-left">
+      <a class="ctrl-btn" href="index.html">&larr; Back to Hub</a>
+      <span class="deck-badge">SynapseGrid</span>
+      <span class="deck-port-badge">:8080 - :8083</span>
+    </div>
+    <div class="header-right">
+      <span id="slideCounter" class="slide-counter">01 / 16</span>
+      <button type="button" id="notesBtn" class="ctrl-btn" aria-expanded="false">Notes [N]</button>
+      <button type="button" id="fullscreenBtn" class="ctrl-btn">Fullscreen [F]</button>
+    </div>
+  </header>
+
+  <main class="deck-stage" aria-live="polite">
+<section class="slide active" data-notes="SynapseGrid addresses centralized scheduler bottlenecks in heterogeneous cloud compute clusters. Idle workers autonomously steal tasks using latency-weighted probabilities while tri-state circuit breakers isolate failing nodes in real time." data-title="SynapseGrid: Autonomous Task Orchestrator" aria-hidden="false">
+  <div class="slide-content">
+<div class="hero-layout">
+  <div class="hero-copy">
+    <div class="pill-badge" style="color: #F59E0B; background: rgba(69, 26, 3, 0.65); border-color: rgba(245, 158, 11, 0.45);">
+      <span class="pill-dot" style="background: #F59E0B;"></span>
+      <span>DISTRIBUTED COMPUTE RESEARCH • TITLE 2</span>
+    </div>
+    <h1 class="slide-title">SynapseGrid: Autonomous Distributed<br>Task Orchestrator</h1>
+    <p class="slide-subtitle">Latency-Penalized Work-Stealing, Lock-Free Chase-Lev Deques, and Dynamic Tri-State Circuit Breakers</p>
+    <div class="hero-badges-grid"><div class="hero-badge-card" style="border-color: rgba(245, 158, 11, 0.35);">
+  <span class="hero-badge-label" style="color: #F59E0B;">SCHEDULING</span>
+  <span class="hero-badge-value">Blumofe-Leiserson Bound</span>
+</div>
+<div class="hero-badge-card" style="border-color: rgba(56, 189, 248, 0.35);">
+  <span class="hero-badge-label" style="color: #38BDF8;">CONCURRENCY</span>
+  <span class="hero-badge-value">Lock-Free CAS Deques</span>
+</div>
+<div class="hero-badge-card" style="border-color: rgba(239, 68, 68, 0.35);">
+  <span class="hero-badge-label" style="color: #EF4444;">FAULT MODEL</span>
+  <span class="hero-badge-value">Tri-State Circuit Breaker</span>
+</div>
+<div class="hero-badge-card" style="border-color: rgba(245, 158, 11, 0.35);">
+  <span class="hero-badge-label" style="color: #F59E0B;">CLUSTER</span>
+  <span class="hero-badge-value">4 Nodes (:8080 - :8083)</span>
+</div></div>
+  </div>
+  <div class="hero-visual">
+    <div class="media-frame hero-frame" style="border-color: rgba(245, 158, 11, 0.35); box-shadow: 0 20px 50px -15px rgba(245, 158, 11, 0.28);">
+      <img class="hero-image" src="../assets/hero-synapsegrid.png" alt="SynapseGrid: Autonomous Task Orchestrator" />
+    </div>
+  </div>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Centralized schedulers like Celery or single-master queues serialize every dispatch decision through a single lock, creating an O(N) bottleneck. SynapseGrid removes the master coordinator entirely and shifts scheduling to peer-to-peer work-stealing." data-title="Master Scheduler Bottleneck vs Autonomous Mesh" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #F59E0B;">Problem Statement</div>
+  <h2 class="slide-heading">Master Scheduler Bottleneck vs Autonomous Mesh</h2>
+</header>
+<div class="grid-2 stretch-grid">
+<article class="panel-card comparison-card" style="border-color: rgba(239, 68, 68, 0.4); background: linear-gradient(180deg, rgba(69, 10, 10, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #EF4444; box-shadow: 0 0 10px rgba(239, 68, 68, 0.7);"></span>
+    <h3 class="card-heading" style="color: #EF4444;">Centralized Cloud Schedulers</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>O(N) Master Queue Lock: All tasks contend on one dispatcher.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Straggler Blindness: Slow CPUs stall fast GPU accelerators.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Retry Storms: Flapping workers backlog the central scheduler.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Double Hop Cost: Master receives and resends every payload.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(239, 68, 68, 0.25); color: #EF4444;">Central dispatchers hit throughput ceilings under bursty DAGs</div>
+</article>
+<article class="panel-card comparison-card" style="border-color: rgba(245, 158, 11, 0.4); background: linear-gradient(180deg, rgba(69, 26, 3, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #F59E0B; box-shadow: 0 0 10px rgba(245, 158, 11, 0.7);"></span>
+    <h3 class="card-heading" style="color: #F59E0B;">SynapseGrid Decentralized Mesh</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Any-Node Ingestion: Clients submit DAGs to any cluster peer.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Local Chase-Lev Deques: Workers run autonomously via CAS.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Latency-Aware Steal: Idle nodes pull work from overloaded peers.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Self-Healing Isolation: Breakers isolate failing nodes &lt; 150 ms.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(245, 158, 11, 0.25); color: #F59E0B;">Scales near-linearly up to 1,024 heterogeneous nodes</div>
+</article>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="This architecture diagram shows three heterogeneous nodes in action. Worker 02 is idle and steals from Worker 01 FIFO top via CAS, while flapping Worker 03 is isolated in the OPEN circuit breaker state." data-title="Peer-to-Peer Work Pools &amp; Circuit Breaker Flow" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #F59E0B;">System Topology</div>
+  <h2 class="slide-heading">Peer-to-Peer Work Pools &amp; Circuit Breaker Flow</h2>
+</header>
+<div class="diagram-layout">
+  <figure class="diagram-figure" style="border-color: rgba(245, 158, 11, 0.35);">
+    <img class="diagram-image" src="../assets/synapsegrid-architecture.png" alt="Lock-free Chase-Lev work deques with FIFO remote stealing and tri-state circuit isolation across :8080 - :8083." />
+    <figcaption class="slide-caption">Lock-free Chase-Lev work deques with FIFO remote stealing and tri-state circuit isolation across :8080 - :8083.</figcaption>
+  </figure>
+  <div class="highlights-strip"><div class="highlight-chip" style="border-color: rgba(56, 189, 248, 0.35);">
+  <span class="highlight-label" style="color: #38BDF8;">Local Bottom (LIFO)</span>
+  <span class="highlight-detail">Worker threads push and pop subtasks locally in LIFO order for maximum L1/L2 cache hit rates.</span>
+</div>
+<div class="highlight-chip" style="border-color: rgba(245, 158, 11, 0.35);">
+  <span class="highlight-label" style="color: #F59E0B;">Steal Top (FIFO)</span>
+  <span class="highlight-detail">Idle nodes extract oldest parent frames from overloaded peers via atomic Compare-And-Swap.</span>
+</div>
+<div class="highlight-chip" style="border-color: rgba(6, 182, 212, 0.35);">
+  <span class="highlight-label" style="color: #06B6D4;">RTT Weighting</span>
+  <span class="highlight-detail">Probabilistic victim selection penalizes high-RTT WAN links using exponent γ ≥ 1.</span>
+</div>
+<div class="highlight-chip" style="border-color: rgba(239, 68, 68, 0.35);">
+  <span class="highlight-label" style="color: #EF4444;">Breaker Isolation</span>
+  <span class="highlight-detail">Nodes exceeding 15% error rate or 3000 ms heartbeat loss trip OPEN and fast-fail reroute.</span>
+</div></div>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="The Chase-Lev deque physically separates the bottom pointer used by the local worker from the top pointer used by remote stealers. Synchronization via Compare-And-Swap occurs only at the boundary when one item remains." data-title="Chase-Lev Lock-Free Double-Ended Queues" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #F59E0B;">Queue Data Structures</div>
+  <h2 class="slide-heading">Chase-Lev Lock-Free Double-Ended Queues</h2>
+</header>
+<div class="grid-2 stretch-grid">
+<article class="panel-card comparison-card" style="border-color: rgba(56, 189, 248, 0.4); background: linear-gradient(180deg, rgba(12, 74, 110, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #38BDF8; box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);"></span>
+    <h3 class="card-heading" style="color: #38BDF8;">Local Worker Bottom (LIFO)</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Worker pushes and pops child subtasks from the bottom.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Recently spawned subtasks stay hot in L1/L2 CPU caches.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Zero mutexes needed during normal non-empty execution.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Minimizes memory bus stalls on tight recursive workloads.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(56, 189, 248, 0.25); color: #38BDF8;">Tail pointer mutated solely by the owning local worker</div>
+</article>
+<article class="panel-card comparison-card" style="border-color: rgba(245, 158, 11, 0.4); background: linear-gradient(180deg, rgba(69, 26, 3, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #F59E0B; box-shadow: 0 0 10px rgba(245, 158, 11, 0.7);"></span>
+    <h3 class="card-heading" style="color: #F59E0B;">Remote Stealer Top (FIFO)</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Remote stealers pull oldest frames from the top pointer.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Oldest frames represent coarse root tasks with large subtrees.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Atomic hardware CAS resolves competing stealer races.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Losers back off cleanly without stalling the victim worker.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(245, 158, 11, 0.25); color: #F59E0B;">Head pointer synchronized only when stealing occurs</div>
+</article>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Combining local LIFO execution with remote FIFO stealing achieves two orthogonal goals: local threads stay cache-hot on small leaf tasks while stealers grab the largest coarse parent tasks to minimize future steal messages." data-title="Why LIFO Locally + FIFO Remotely Maximizes Speed" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #F59E0B;">Concurrency Mechanics</div>
+  <h2 class="slide-heading">Why LIFO Locally + FIFO Remotely Maximizes Speed</h2>
+</header>
+<div class="cards-grid cols-3"><article class="panel-card feature-card" style="border-top: 3px solid #38BDF8;">
+  <span class="tag-pill" style="color: #38BDF8; background: rgba(12, 74, 110, 0.7); border-color: rgba(56, 189, 248, 0.4);">CACHE HOTNESS</span>
+  <h3 class="card-heading">10× Higher L1/L2 Hit Rate</h3>
+  <p class="card-body">Popping newly spawned child tasks immediately keeps working sets warm inside local CPU cache lines.</p>
+<div class="card-meta" style="color: #38BDF8;">Depth-first local execution</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #F59E0B;">
+  <span class="tag-pill" style="color: #F59E0B; background: rgba(69, 26, 3, 0.7); border-color: rgba(245, 158, 11, 0.4);">WORK SPLITTING</span>
+  <h3 class="card-heading">Coarse Subtree Migration</h3>
+  <p class="card-body">Stealing the oldest parent frame transfers an entire subtree of work in a single network round-trip.</p>
+<div class="card-meta" style="color: #F59E0B;">Amortizes steal overhead</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #10B981;">
+  <span class="tag-pill" style="color: #10B981; background: rgba(6, 78, 59, 0.7); border-color: rgba(16, 185, 129, 0.4);">CONTENTION FREE</span>
+  <h3 class="card-heading">99% Lock-Free Execution</h3>
+  <p class="card-body">Head and tail pointers collide only on the last deque item, where atomic CAS grants sole ownership.</p>
+<div class="card-meta" style="color: #10B981;">Zero global mutexes</div>
+</article></div>
+  </div>
+</section>
+<section class="slide" data-notes="The Blumofe-Leiserson theorem guarantees that randomized work-stealing finishes within T1 over P plus O(T infinity), matching optimal offline schedules without centralized coordination." data-title="Blumofe-Leiserson Work-Stealing Theorem" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #F59E0B;">Algorithmic Foundations</div>
+  <h2 class="slide-heading">Blumofe-Leiserson Work-Stealing Theorem</h2>
+</header>
+<div class="split-layout proof-layout">
+  <div class="code-block formula-panel" style="border-color: rgba(245, 158, 11, 0.45);">
+    <div class="formula-header">FORMAL SPECIFICATION</div>
+    <div class="formula-lines"><div class="formula-line">Expected Completion:   T_P ≤ T₁ / P + O(T∞)</div>
+<div class="formula-line">Steal Attempts Bound:  O(P × T∞) total cross-node steals</div>
+<div class="formula-line">T₁ = Total serial work   |   T∞ = Critical path span</div>
+<div class="formula-line">Linear Speedup Cond:   T₁ / P ≫ T∞  →  T_P ≈ T₁ / P</div></div>
+  </div>
+  <div class="panel-card proof-explanation">
+    <h3 class="card-heading" style="color: #F59E0B;">Optimal Parallelism Without a Master Node</h3>
+    <ul class="proof-list"><li class="proof-point"><span class="bullet-marker" style="background: #F59E0B;"></span><span>T₁ measures total work on one processor; T∞ is the longest dependency chain.</span></li>
+<li class="proof-point"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Total inter-node steal synchronization overhead scales strictly as O(P × T∞).</span></li>
+<li class="proof-point"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Whenever available parallelism exceeds node count P, speedup approaches linear.</span></li>
+<li class="proof-point"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Workers steal only when idle, keeping busy nodes completely uncontended.</span></li></ul>
+<div class="verification-box" style="border-color: rgba(245, 158, 11, 0.4); background: rgba(69, 26, 3, 0.4); color: #F59E0B;">Proven tight bound for strict multithreaded DAG computations</div>
+  </div>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Blumofe-Leiserson originally targeted shared-memory SMP machines where every steal had uniform nanosecond cost. In cloud clusters spanning racks and regions, blind uniform stealing wastes bandwidth chasing tasks across 150-millisecond WAN links." data-title="Why Classical Work-Stealing Degrades on WANs" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #EF4444;">Cloud Network Reality</div>
+  <h2 class="slide-heading">Why Classical Work-Stealing Degrades on WANs</h2>
+</header>
+<div class="grid-2 stretch-grid">
+<article class="panel-card comparison-card" style="border-color: rgba(56, 189, 248, 0.4); background: linear-gradient(180deg, rgba(12, 74, 110, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #38BDF8; box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);"></span>
+    <h3 class="card-heading" style="color: #38BDF8;">Shared-Memory SMP Assumption</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Assumes uniform memory access latency across all cores.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Uniform random victim selection costs nanoseconds.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Transferring a task pointer incurs near-zero overhead.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Ignores topology distance between rack and region.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(56, 189, 248, 0.25); color: #38BDF8;">Valid on single-socket NUMA; breaks on multi-rack clouds</div>
+</article>
+<article class="panel-card comparison-card" style="border-color: rgba(239, 68, 68, 0.4); background: linear-gradient(180deg, rgba(69, 10, 10, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #EF4444; box-shadow: 0 0 10px rgba(239, 68, 68, 0.7);"></span>
+    <h3 class="card-heading" style="color: #EF4444;">Distributed Cloud Reality</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>RTT spans 0.1 ms intra-rack up to 150 ms cross-region.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Blind random stealing ships tiny tasks over slow WANs.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Serialization + RTT can exceed task execution duration.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Requires latency-penalized victim selection weighting.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(239, 68, 68, 0.25); color: #EF4444;">SynapseGrid injects live RTT into steal probability</div>
+</article>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Our victim selection distribution weights each candidate peer by its queue depth divided by RTT to the power of gamma. With gamma at least 1, idle workers aggressively drain nearby rack peers before ever touching cross-region links." data-title="Latency-Penalized Probabilistic Victim Selection" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #F59E0B;">Scheduling Formula</div>
+  <h2 class="slide-heading">Latency-Penalized Probabilistic Victim Selection</h2>
+</header>
+<div class="split-layout proof-layout">
+  <div class="code-block formula-panel" style="border-color: rgba(245, 158, 11, 0.45);">
+    <div class="formula-header">FORMAL SPECIFICATION</div>
+    <div class="formula-lines"><div class="formula-line">P(victim = j) = (QueueDepthⱼ / RTTⱼᵞ) / Σₖ≠ᵢ (QueueDepthₖ / RTTₖᵞ)</div>
+<div class="formula-line">QueueDepthⱼ = Pending tasks in peer j deque</div>
+<div class="formula-line">RTTⱼ = Live round-trip ping latency to node j</div>
+<div class="formula-line">γ ≥ 1 = Network latency penalty exponent</div></div>
+  </div>
+  <div class="panel-card proof-explanation">
+    <h3 class="card-heading" style="color: #F59E0B;">Locality-First Dynamic Load Balancing</h3>
+    <ul class="proof-list"><li class="proof-point"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Steal probability rises linearly with backlog QueueDepthⱼ on overloaded peers.</span></li>
+<li class="proof-point"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Raising RTTⱼ to exponent γ ≥ 1 sharply suppresses high-latency WAN steals.</span></li>
+<li class="proof-point"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Workers exhaust local-rack peers first, crossing WANs only under severe skew.</span></li>
+<li class="proof-point"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Achieves 1.2 ms median local steal latency across heterogeneous racks.</span></li></ul>
+<div class="verification-box" style="border-color: rgba(245, 158, 11, 0.4); background: rgba(69, 26, 3, 0.4); color: #F59E0B;">Adaptive γ tuning balances locality against straggler mitigation</div>
+  </div>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Static round-robin dispatch fails when mixing fast GPUs with slower edge CPUs. In SynapseGrid, task affinity tags ensure capability compatibility while faster workers naturally steal at a higher cadence." data-title="Capability-Aware Balancing Across GPU &amp; CPU" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #F59E0B;">Heterogeneous Compute</div>
+  <h2 class="slide-heading">Capability-Aware Balancing Across GPU &amp; CPU</h2>
+</header>
+<div class="cards-grid cols-3"><article class="panel-card feature-card" style="border-top: 3px solid #10B981;">
+  <span class="tag-pill" style="color: #10B981; background: rgba(6, 78, 59, 0.7); border-color: rgba(16, 185, 129, 0.4);">GPU POOLS</span>
+  <h3 class="card-heading">High-Throughput Stealers</h3>
+  <p class="card-body">Fast GPU workers empty local deques rapidly and steal CUDA-tagged matrix frames from slower peers.</p>
+<div class="card-meta" style="color: #10B981;">CUDA &amp; tensor affinity</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #38BDF8;">
+  <span class="tag-pill" style="color: #38BDF8; background: rgba(12, 74, 110, 0.7); border-color: rgba(56, 189, 248, 0.4);">CPU NODES</span>
+  <h3 class="card-heading">Orchestration &amp; I/O</h3>
+  <p class="card-body">General-purpose CPUs process parsing, routing, and AVX-512 tasks without blocking GPU execution.</p>
+<div class="card-meta" style="color: #38BDF8;">Affinity-matched steals</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #F59E0B;">
+  <span class="tag-pill" style="color: #F59E0B; background: rgba(69, 26, 3, 0.7); border-color: rgba(245, 158, 11, 0.4);">SELF-TUNING</span>
+  <h3 class="card-heading">Zero Static Weights</h3>
+  <p class="card-body">Faster hardware naturally issues more steal probes per second, balancing heterogeneous fleets automatically.</p>
+<div class="card-meta" style="color: #F59E0B;">96.4% CPU balance</div>
+</article></div>
+  </div>
+</section>
+<section class="slide" data-notes="Each worker monitors peer health through two complementary signals: a 100-task sliding error window and 250-millisecond UDP heartbeats that carry updated queue-depth and RTT telemetry at zero extra packet cost." data-title="Sliding Window Error Rate &amp; Heartbeat Ring" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #F59E0B;">Health Monitoring</div>
+  <h2 class="slide-heading">Sliding Window Error Rate &amp; Heartbeat Ring</h2>
+</header>
+<div class="grid-2 stretch-grid">
+<article class="panel-card comparison-card" style="border-color: rgba(56, 189, 248, 0.4); background: linear-gradient(180deg, rgba(12, 74, 110, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #38BDF8; box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);"></span>
+    <h3 class="card-heading" style="color: #38BDF8;">Sliding Window Outcome Tracker</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Tracks last 100 task outcomes or 10-second rolling span.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Trips circuit breaker OPEN when failure rate reaches ≥ 15%.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Ignores isolated transient drops to avoid false trips.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Computes failure ratios locally with zero central broker.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(56, 189, 248, 0.25); color: #38BDF8;">Smooths burst noise while catching degraded nodes quickly</div>
+</article>
+<article class="panel-card comparison-card" style="border-color: rgba(245, 158, 11, 0.4); background: linear-gradient(180deg, rgba(69, 26, 3, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #F59E0B; box-shadow: 0 0 10px rgba(245, 158, 11, 0.7);"></span>
+    <h3 class="card-heading" style="color: #F59E0B;">Lightweight UDP Heartbeat Ring</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Peers emit compact UDP heartbeat probes every 250 ms.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Silence beyond 3000 ms marks target peer unreachable.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Piggybacks queue depth and RTT telemetry on steal probes.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Isolates crashed or partitioned nodes in under 150 ms.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(245, 158, 11, 0.25); color: #F59E0B;">Updates both RTTⱼ and circuit state in one probe packet</div>
+</article>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Instead of retrying dead nodes blindly, SynapseGrid implements a three-state breaker on every peer link. Tripped nodes fast-fail within 0.2 milliseconds and re-enter traffic gracefully via a 5-percent canary trial." data-title="Tri-State Dynamic Circuit Breaker Architecture" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #F59E0B;">Circuit Breaker Engine</div>
+  <h2 class="slide-heading">Tri-State Dynamic Circuit Breaker Architecture</h2>
+</header>
+<div class="cards-grid cols-3"><article class="panel-card feature-card" style="border-top: 3px solid #10B981;">
+  <span class="tag-pill" style="color: #10B981; background: rgba(6, 78, 59, 0.7); border-color: rgba(16, 185, 129, 0.4);">STATE 1</span>
+  <h3 class="card-heading">CLOSED (Error Rate &lt; 15%)</h3>
+  <p class="card-body">100% of tasks execute normally; conduits glow steady emerald and peer stealers include the node.</p>
+<div class="card-meta" style="color: #10B981;">Full cluster participation</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #EF4444;">
+  <span class="tag-pill" style="color: #EF4444; background: rgba(69, 10, 10, 0.7); border-color: rgba(239, 68, 68, 0.4);">STATE 2</span>
+  <h3 class="card-heading">OPEN (Error ≥ 15% or &gt; 3000 ms)</h3>
+  <p class="card-body">Node is isolated immediately; incoming tasks fast-fail in &lt; 0.2 ms and reroute to healthy peer deques.</p>
+<div class="card-meta" style="color: #EF4444;">Excluded from steal pool</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #F59E0B;">
+  <span class="tag-pill" style="color: #F59E0B; background: rgba(69, 26, 3, 0.7); border-color: rgba(245, 158, 11, 0.4);">STATE 3</span>
+  <h3 class="card-heading">HALF-OPEN (5% Canary Trial)</h3>
+  <p class="card-body">After backoff expires, node tests 5% canary traffic; 100% pass restores CLOSED, any fail doubles wait.</p>
+<div class="card-meta" style="color: #F59E0B;">Autonomic self-healing</div>
+</article></div>
+  </div>
+</section>
+<section class="slide" data-notes="Synchronized retries can knock a recovering node right back offline. Adding plus-or-minus 20 percent decorrelated jitter to the exponential backoff formula spreads canary probes smoothly across the cluster." data-title="Exponential Backoff &amp; Decorrelated Jitter" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #F59E0B;">Recovery Calculus</div>
+  <h2 class="slide-heading">Exponential Backoff &amp; Decorrelated Jitter</h2>
+</header>
+<div class="split-layout proof-layout">
+  <div class="code-block formula-panel" style="border-color: rgba(245, 158, 11, 0.45);">
+    <div class="formula-header">FORMAL SPECIFICATION</div>
+    <div class="formula-lines"><div class="formula-line">Reset Timeout:     T_reset = (2ⁿ × 500 ms) × (1 ± 0.20)</div>
+<div class="formula-line">Canary Admission:  5% trial traffic in HALF-OPEN state</div>
+<div class="formula-line">Fast-Fail Cost:    &lt; 0.2 ms rejection → zero thread blocking</div>
+<div class="formula-line">Queue Watermark:   Bounded at 10,000 tasks per worker deque</div></div>
+  </div>
+  <div class="panel-card proof-explanation">
+    <h3 class="card-heading" style="color: #F59E0B;">Eliminating Synchronized Retry Spikes</h3>
+    <ul class="proof-list"><li class="proof-point"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Doubling exponent n prevents hammering recovering nodes after repeated failures.</span></li>
+<li class="proof-point"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Randomized ±20% decorrelated jitter staggers peer recovery probes across time.</span></li>
+<li class="proof-point"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Bounded 10,000-task deque depth applies clean upstream backpressure on bursts.</span></li>
+<li class="proof-point"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Zero cascading outages observed even under 50% simulated cluster node loss.</span></li></ul>
+<div class="verification-box" style="border-color: rgba(245, 158, 11, 0.4); background: rgba(69, 26, 3, 0.4); color: #F59E0B;">Benchmarked under simultaneous multi-rack failure injection</div>
+  </div>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Cascading failures happen when slow retries consume all threads on healthy nodes. Bounded deques, sub-millisecond load shedding, and jittered backoffs keep healthy nodes unblocked even when 50 percent of the cluster drops." data-title="Preventing Thundering Herds &amp; Cascading Storms" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #F59E0B;">System Stability</div>
+  <h2 class="slide-heading">Preventing Thundering Herds &amp; Cascading Storms</h2>
+</header>
+<div class="cards-grid cols-2"><article class="panel-card feature-card" style="border-top: 3px solid #F59E0B;">
+  <span class="tag-pill" style="color: #F59E0B; background: rgba(69, 26, 3, 0.7); border-color: rgba(245, 158, 11, 0.4);">JITTER GUARD</span>
+  <h3 class="card-heading">Decorrelated Recovery Timers</h3>
+  <p class="card-body">Randomized ±20% jitter breaks phase lock across peers so canary traffic never spikes simultaneously.</p>
+<div class="card-meta" style="color: #F59E0B;">Stops retry amplification</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #38BDF8;">
+  <span class="tag-pill" style="color: #38BDF8; background: rgba(12, 74, 110, 0.7); border-color: rgba(56, 189, 248, 0.4);">BACKPRESSURE</span>
+  <h3 class="card-heading">Bounded 10,000-Task Watermark</h3>
+  <p class="card-body">Dequeue admission caps at 10,000 pending tasks, signaling upstream producers before OOM occurs.</p>
+<div class="card-meta" style="color: #38BDF8;">Protects worker heap RAM</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #EF4444;">
+  <span class="tag-pill" style="color: #EF4444; background: rgba(69, 10, 10, 0.7); border-color: rgba(239, 68, 68, 0.4);">FAST SHED</span>
+  <h3 class="card-heading">Sub-Millisecond Load Shedding</h3>
+  <p class="card-body">OPEN breakers reject tasks in &lt; 0.2 ms without queuing timeouts, preserving thread pools across healthy nodes.</p>
+<div class="card-meta" style="color: #EF4444;">Zero thread pool exhaustion</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #10B981;">
+  <span class="tag-pill" style="color: #10B981; background: rgba(6, 78, 59, 0.7); border-color: rgba(16, 185, 129, 0.4);">CHAOS TESTED</span>
+  <h3 class="card-heading">50% Node Failure Survival</h3>
+  <p class="card-body">Cluster sustains active task completion when half the worker pool fails concurrently without collapse.</p>
+<div class="card-meta" style="color: #10B981;">Zero system-wide outages</div>
+</article></div>
+  </div>
+</section>
+<section class="slide" data-notes="This transition table summarizes the complete circuit breaker state machine. Evaluators can verify every boundary condition: 15 percent error threshold, 3-second heartbeat timeout, exponential backoff, and 5-percent canary graduation." data-title="Dynamic Circuit Breaker Transition Matrix" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #F59E0B;">State Machine Spec</div>
+  <h2 class="slide-heading">Dynamic Circuit Breaker Transition Matrix</h2>
+</header>
+<div class="table-layout">
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th scope="col">Current State</th><th scope="col">Trigger Condition</th><th scope="col">Traffic &amp; Steal Rule</th><th scope="col">Next Transition</th></tr></thead>
+      <tbody><tr><td>CLOSED</td><td>Error ≥ 15% or 3s silent</td><td>100% traffic + stealable</td><td>Trips → OPEN</td></tr>
+<tr><td>OPEN</td><td>Backoff 2ⁿ × 500 ms ends</td><td>Fast-fail; steal excluded</td><td>Moves → HALF-OPEN</td></tr>
+<tr><td>HALF-OPEN</td><td>100% of 5% canary passes</td><td>5% canary batch only</td><td>Resets → CLOSED</td></tr>
+<tr><td>HALF-OPEN</td><td>Any canary task fails</td><td>5% canary batch only</td><td>Re-trips → OPEN (n+1)</td></tr></tbody>
+    </table>
+  </div>
+<div class="summary-banner" style="border-left: 4px solid #F59E0B; background: linear-gradient(90deg, rgba(69, 26, 3, 0.4) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <h3 class="card-heading" style="color: #F59E0B;">DETERMINISTIC AUTONOMIC STATE TRANSITIONS</h3>
+  <p class="card-body">All transitions evaluate locally from sliding-window telemetry without centralized coordinator approvals.</p>
+</div>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Across 1,024 simulated worker nodes, SynapseGrid sustains 250,000 tasks per second with 1.2-millisecond local steal latency and 96.4 percent CPU utilization—a 4.8x speedup over centralized dispatch under skewed workloads." data-title="SynapseGrid Scalability &amp; Steal Latency Metrics" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #F59E0B;">Empirical Benchmarks</div>
+  <h2 class="slide-heading">SynapseGrid Scalability &amp; Steal Latency Metrics</h2>
+</header>
+<div class="dashboard-layout">
+  <div class="metrics-grid"><article class="panel-card metric-card" style="border-color: rgba(16, 185, 129, 0.38);">
+  <div class="metric-label">PEAK THROUGHPUT</div>
+  <div class="metric-value" style="color: #10B981;">250,000/s</div>
+  <div class="metric-sublabel">Tasks across 1,024 nodes</div>
+</article>
+<article class="panel-card metric-card" style="border-color: rgba(56, 189, 248, 0.38);">
+  <div class="metric-label">STEAL LATENCY</div>
+  <div class="metric-value" style="color: #38BDF8;">1.2 ms</div>
+  <div class="metric-sublabel">Median local-rack CAS steal</div>
+</article>
+<article class="panel-card metric-card" style="border-color: rgba(245, 158, 11, 0.38);">
+  <div class="metric-label">CPU UTILIZATION</div>
+  <div class="metric-value" style="color: #F59E0B;">96.4%</div>
+  <div class="metric-sublabel">Balanced heterogeneous pool</div>
+</article>
+<article class="panel-card metric-card" style="border-color: rgba(239, 68, 68, 0.38);">
+  <div class="metric-label">TRIP RECOVERY</div>
+  <div class="metric-value" style="color: #EF4444;">&lt; 150 ms</div>
+  <div class="metric-sublabel">Breaker failure isolation</div>
+</article></div>
+  <div class="summary-banner" style="border-left: 4px solid #F59E0B; background: linear-gradient(90deg, rgba(69, 26, 3, 0.45) 0%, rgba(17, 24, 39, 0.92) 100%);">
+    <h3 class="card-heading" style="color: #F59E0B;">CLUSTER SCALABILITY SUMMARY</h3>
+    <p class="card-body">SynapseGrid scales near-linearly to 1,024 distributed worker nodes, outperforming centralized master-worker dispatchers by 4.8× under heterogeneous GPU/CPU task mixes.</p>
+  </div>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="To conclude SynapseGrid, decentralized work-stealing paired with RTT weighting and tri-state circuit breakers outperforms centralized cloud schedulers by 4.8x while staying resilient to node failures. We welcome committee questions." data-title="SynapseGrid Contributions &amp; Defense Readiness" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #F59E0B;">Academic Defense</div>
+  <h2 class="slide-heading">SynapseGrid Contributions &amp; Defense Readiness</h2>
+</header>
+<div class="table-layout">
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th scope="col">Contribution</th><th scope="col">Core Mechanism</th><th scope="col">Measured Result</th><th scope="col">Theoretical Basis</th></tr></thead>
+      <tbody><tr><td>Zero-Master Mesh</td><td>Peer Chase-Lev CAS deques</td><td>250,000 tasks/sec</td><td>O(P × T∞) steal bound</td></tr>
+<tr><td>Cache + Splitting</td><td>Local LIFO + Steal FIFO</td><td>96.4% CPU balance</td><td>Pointer separation</td></tr>
+<tr><td>WAN Adaptation</td><td>QueueDepth / RTTᵞ weights</td><td>1.2 ms local steal</td><td>Blumofe-Leiserson</td></tr>
+<tr><td>Self-Healing</td><td>Tri-state jitter breaker</td><td>&lt; 150 ms isolation</td><td>50% loss survival</td></tr></tbody>
+    </table>
+  </div>
+<div class="summary-banner" style="border-left: 4px solid #F59E0B; background: linear-gradient(90deg, rgba(69, 26, 3, 0.4) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <h3 class="card-heading" style="color: #F59E0B;">COMMITTEE EXAMINATION READINESS</h3>
+  <p class="card-body">Ready for questions on Chase-Lev CAS correctness, Blumofe-Leiserson bounds, and circuit breaker stability.</p>
+</div>
+</div>
+  </div>
+</section>
+  </main>
+
+  <aside id="notesDrawer" class="notes-drawer" aria-label="Speaker Notes">
+    <div class="notes-drawer-head">
+      <span id="notesTitle">Speaker Notes - 01 / 16 (SynapseGrid: Autonomous Task Orchestrator)</span>
+      <button type="button" id="closeNotesBtn" class="ctrl-btn">Close [Esc]</button>
+    </div>
+    <p id="notesBody" class="notes-drawer-body">SynapseGrid addresses centralized scheduler bottlenecks in heterogeneous cloud compute clusters. Idle workers autonomously steal tasks using latency-weighted probabilities while tri-state circuit breakers isolate failing nodes in real time.</p>
+  </aside>
+
+  <nav class="deck-nav" aria-label="Slide Navigation">
+    <div class="nav-controls">
+      <button type="button" id="prevBtn" class="ctrl-btn" disabled>&larr; Prev</button>
+      <button type="button" id="nextBtn" class="ctrl-btn">Next &rarr;</button>
+    </div>
+    <div class="nav-dots" role="tablist" aria-label="Slide Dots"><button type="button" class="nav-dot active" data-slide-index="0" aria-label="Go to slide 1"></button><button type="button" class="nav-dot" data-slide-index="1" aria-label="Go to slide 2"></button><button type="button" class="nav-dot" data-slide-index="2" aria-label="Go to slide 3"></button><button type="button" class="nav-dot" data-slide-index="3" aria-label="Go to slide 4"></button><button type="button" class="nav-dot" data-slide-index="4" aria-label="Go to slide 5"></button><button type="button" class="nav-dot" data-slide-index="5" aria-label="Go to slide 6"></button><button type="button" class="nav-dot" data-slide-index="6" aria-label="Go to slide 7"></button><button type="button" class="nav-dot" data-slide-index="7" aria-label="Go to slide 8"></button><button type="button" class="nav-dot" data-slide-index="8" aria-label="Go to slide 9"></button><button type="button" class="nav-dot" data-slide-index="9" aria-label="Go to slide 10"></button><button type="button" class="nav-dot" data-slide-index="10" aria-label="Go to slide 11"></button><button type="button" class="nav-dot" data-slide-index="11" aria-label="Go to slide 12"></button><button type="button" class="nav-dot" data-slide-index="12" aria-label="Go to slide 13"></button><button type="button" class="nav-dot" data-slide-index="13" aria-label="Go to slide 14"></button><button type="button" class="nav-dot" data-slide-index="14" aria-label="Go to slide 15"></button><button type="button" class="nav-dot" data-slide-index="15" aria-label="Go to slide 16"></button></div>
+    <div class="slide-hint">Arrows / Space / Home / End / [N] / [F]</div>
+  </nav>
+
+  <script>
+(() => {
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const dots = Array.from(document.querySelectorAll('.nav-dot'));
+  const progressBar = document.getElementById('progressBar');
+  const slideCounter = document.getElementById('slideCounter');
+  const notesDrawer = document.getElementById('notesDrawer');
+  const notesBtn = document.getElementById('notesBtn');
+  const notesTitle = document.getElementById('notesTitle');
+  const notesBody = document.getElementById('notesBody');
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const fullscreenBtn = document.getElementById('fullscreenBtn');
+  const closeNotesBtn = document.getElementById('closeNotesBtn');
+
+  const total = slides.length || 16;
+  const padWidth = Math.max(2, String(total).length);
+  let currentIndex = 0;
+  let notesOpen = false;
+  let touchStartX = 0;
+  let touchStartY = 0;
+
+  const formatCounter = (idx) => {
+    const cur = String(idx + 1).padStart(padWidth, '0');
+    const max = String(total).padStart(padWidth, '0');
+    return cur + ' / ' + max;
+  };
+
+  const renderState = () => {
+    slides.forEach((slideEl, idx) => {
+      const isActive = idx === currentIndex;
+      slideEl.classList.toggle('active', isActive);
+      slideEl.setAttribute('aria-hidden', isActive ? 'false' : 'true');
+    });
+
+    dots.forEach((dot, idx) => {
+      const isActive = idx === currentIndex;
+      dot.classList.toggle('active', isActive);
+      dot.setAttribute('aria-current', isActive ? 'step' : 'false');
+    });
+
+    if (progressBar) {
+      const pct = total > 0 ? ((currentIndex + 1) / total) * 100 : 100;
+      progressBar.style.width = pct.toFixed(2) + '%';
+    }
+
+    if (slideCounter) {
+      slideCounter.textContent = formatCounter(currentIndex);
+    }
+
+    const activeSlide = slides[currentIndex];
+    if (activeSlide && notesBody && notesTitle) {
+      const noteText = activeSlide.getAttribute('data-notes') || '';
+      const slideLabel = activeSlide.getAttribute('data-title') || ('Slide ' + (currentIndex + 1));
+      notesTitle.textContent = 'Speaker Notes - ' + formatCounter(currentIndex) + ' (' + slideLabel + ')';
+      notesBody.textContent = noteText;
+    }
+
+    if (prevBtn) {
+      prevBtn.disabled = currentIndex === 0;
+    }
+    if (nextBtn) {
+      nextBtn.disabled = currentIndex >= total - 1;
+    }
+  };
+
+  const goToSlide = (targetIndex) => {
+    if (total === 0) return;
+    const clamped = Math.max(0, Math.min(total - 1, targetIndex));
+    if (clamped !== currentIndex) {
+      currentIndex = clamped;
+      renderState();
+    }
+  };
+
+  const nextSlide = () => goToSlide(currentIndex + 1);
+  const prevSlide = () => goToSlide(currentIndex - 1);
+
+  const toggleNotes = (forceState) => {
+    notesOpen = typeof forceState === 'boolean' ? forceState : !notesOpen;
+    if (notesDrawer) {
+      notesDrawer.classList.toggle('open', notesOpen);
+    }
+    if (notesBtn) {
+      notesBtn.classList.toggle('is-active', notesOpen);
+      notesBtn.setAttribute('aria-expanded', notesOpen ? 'true' : 'false');
+    }
+  };
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => undefined);
+    } else {
+      document.exitFullscreen?.().catch(() => undefined);
+    }
+  };
+
+  if (prevBtn) prevBtn.addEventListener('click', prevSlide);
+  if (nextBtn) nextBtn.addEventListener('click', nextSlide);
+  if (notesBtn) notesBtn.addEventListener('click', () => toggleNotes());
+  if (closeNotesBtn) closeNotesBtn.addEventListener('click', () => toggleNotes(false));
+  if (fullscreenBtn) fullscreenBtn.addEventListener('click', toggleFullscreen);
+
+  dots.forEach((dot) => {
+    dot.addEventListener('click', () => {
+      const raw = dot.getAttribute('data-slide-index');
+      const idx = raw ? Number.parseInt(raw, 10) : 0;
+      if (!Number.isNaN(idx)) {
+        goToSlide(idx);
+      }
+    });
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+      return;
+    }
+
+    if (event.key === 'ArrowRight' || event.key === ' ' || event.key === 'PageDown') {
+      event.preventDefault();
+      nextSlide();
+    } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
+      event.preventDefault();
+      prevSlide();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      goToSlide(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      goToSlide(total - 1);
+    } else if (event.key === 'n' || event.key === 'N') {
+      event.preventDefault();
+      toggleNotes();
+    } else if (event.key === 'f' || event.key === 'F') {
+      event.preventDefault();
+      toggleFullscreen();
+    } else if (event.key === 'Escape') {
+      if (notesOpen) {
+        event.preventDefault();
+        toggleNotes(false);
+      }
+    }
+  });
+
+  document.addEventListener('touchstart', (event) => {
+    if (event.changedTouches && event.changedTouches.length > 0) {
+      touchStartX = event.changedTouches[0].clientX;
+      touchStartY = event.changedTouches[0].clientY;
+    }
+  }, { passive: true });
+
+  document.addEventListener('touchend', (event) => {
+    if (!event.changedTouches || event.changedTouches.length === 0) return;
+    const dx = event.changedTouches[0].clientX - touchStartX;
+    const dy = event.changedTouches[0].clientY - touchStartY;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
+      if (dx < 0) {
+        nextSlide();
+      } else {
+        prevSlide();
+      }
+    }
+  }, { passive: true });
+
+  renderState();
+})();
+  </script>
+</body>
+</html>

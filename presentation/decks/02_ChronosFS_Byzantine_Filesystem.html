@@ -1,0 +1,1604 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ChronosFS: Byzantine Virtual Filesystem | Interactive Presentation</title>
+  <style>
+:root {
+  --bg-primary: #0B0F17;
+  --bg-panel: #111827;
+  --bg-card: #1E293B;
+  --border-subtle: #334155;
+  --text-primary: #F8FAFC;
+  --text-secondary: #E2E8F0;
+  --text-muted: #CBD5E1;
+  --accent: #A855F7;
+  --font-heading: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --font-body: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Consolas', monospace;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 16px;
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  overflow: hidden;
+  overflow-x: hidden;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  line-height: 1.5;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+}
+
+.progress-track {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: rgba(30, 41, 59, 0.9);
+  z-index: 120;
+}
+
+.progress-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #06B6D4, #10B981, #A855F7);
+  transition: width 0.3s var(--ease-out-expo);
+  z-index: 121;
+}
+
+.deck-header {
+  position: fixed;
+  top: 0.65rem;
+  left: clamp(0.75rem, 2.5vw, 2rem);
+  right: clamp(0.75rem, 2.5vw, 2rem);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  z-index: 90;
+  pointer-events: none;
+}
+
+.header-left, .header-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  pointer-events: auto;
+}
+
+.deck-badge {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 0.3rem 0.65rem;
+  border-radius: 6px;
+  background: rgba(17, 24, 39, 0.9);
+  border: 1px solid rgba(168, 85, 247, 0.45);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.deck-port-badge {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(51, 65, 85, 0.7);
+  padding: 0.28rem 0.55rem;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.slide-counter {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--accent);
+  background: rgba(17, 24, 39, 0.92);
+  border: 1px solid rgba(168, 85, 247, 0.4);
+  padding: 0.28rem 0.6rem;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: rgba(30, 41, 59, 0.88);
+  border: 1px solid rgba(71, 85, 105, 0.7);
+  border-radius: 6px;
+  padding: 0.3rem 0.65rem;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  white-space: nowrap;
+}
+
+.ctrl-btn:hover,
+.ctrl-btn:focus-visible {
+  background: rgba(51, 65, 85, 0.95);
+  border-color: var(--accent);
+  color: var(--text-primary);
+  outline: none;
+}
+
+.ctrl-btn.is-active {
+  background: rgba(168, 85, 247, 0.2);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.deck-stage {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* ============================================
+   SLIDE VIEWPORT ENFORCEMENT
+   Every slide fills exactly one viewport.
+   ============================================ */
+.slide {
+  position: absolute;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: clamp(3.3rem, 6.8vh, 4.25rem) clamp(1.25rem, 3.8vw, 3.5rem);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(10px) scale(0.99);
+  transition: opacity 0.35s var(--ease-out-expo), transform 0.35s var(--ease-out-expo), visibility 0.35s;
+}
+
+.slide.active {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  z-index: 10;
+}
+
+.slide-content {
+  width: 100%;
+  max-width: min(92vw, 1200px);
+  max-height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(0.65rem, 1.4vh, 1.15rem);
+}
+
+.slide-header {
+  border-bottom: 1px solid rgba(51, 65, 85, 0.7);
+  padding-bottom: clamp(0.4rem, 1vh, 0.7rem);
+  flex-shrink: 0;
+}
+
+.slide-category {
+  font-family: var(--font-mono);
+  font-size: clamp(0.68rem, 1vw, 0.82rem);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  margin-bottom: 0.2rem;
+}
+
+.slide-heading {
+  font-family: var(--font-heading);
+  font-size: clamp(1.25rem, 2.5vw, 1.95rem);
+  font-weight: 800;
+  line-height: 1.16;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.slide-title {
+  font-family: var(--font-heading);
+  font-size: clamp(1.65rem, 3.5vw, 2.95rem);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+  margin-bottom: clamp(0.45rem, 1.2vh, 0.85rem);
+}
+
+.slide-subtitle {
+  font-size: clamp(0.9rem, 1.55vw, 1.18rem);
+  font-weight: 400;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  margin-bottom: clamp(0.65rem, 1.5vh, 1.15rem);
+}
+
+.slide-body {
+  font-size: clamp(0.85rem, 1.35vw, 1.02rem);
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+
+.slide-caption {
+  font-size: clamp(0.72rem, 1.1vw, 0.86rem);
+  color: var(--text-muted);
+  text-align: center;
+  margin-top: 0.45rem;
+}
+
+/* ============================================
+   IMAGE CONSTRAINTS
+   ============================================ */
+.slide img,
+.slide video {
+  max-width: 100%;
+  max-height: min(50vh, 400px);
+  object-fit: contain;
+  border-radius: 6px;
+  display: block;
+}
+
+.slide img.hero-image,
+.slide img.diagram-image {
+  max-height: min(55vh, 420px);
+}
+
+.media-frame {
+  background: rgba(17, 24, 39, 0.9);
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  border-radius: 12px;
+  padding: clamp(0.4rem, 0.9vw, 0.75rem);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+/* ============================================
+   GRID & STRATEGY LAYOUTS
+   ============================================ */
+.hero-layout {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: clamp(1.25rem, 3vw, 2.5rem);
+  align-items: center;
+  width: 100%;
+}
+
+.hero-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.pill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: clamp(0.68rem, 0.95vw, 0.78rem);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid;
+  margin-bottom: clamp(0.6rem, 1.3vh, 0.95rem);
+}
+
+.pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.hero-badges-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(0.5rem, 1vw, 0.8rem);
+  width: 100%;
+}
+
+.hero-badge-card {
+  background: rgba(17, 24, 39, 0.88);
+  border: 1px solid rgba(51, 65, 85, 0.8);
+  border-radius: 10px;
+  padding: clamp(0.5rem, 1vh, 0.75rem) clamp(0.65rem, 1.2vw, 0.9rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.hero-badge-label {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.hero-badge-value {
+  font-size: clamp(0.8rem, 1.15vw, 0.94rem);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.hero-visual {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(0.85rem, 1.8vw, 1.5rem);
+  width: 100%;
+}
+
+.stretch-grid {
+  align-items: stretch;
+}
+
+.split-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: clamp(1rem, 2.2vw, 2rem);
+  width: 100%;
+  align-items: center;
+}
+
+.split-layout.asymmetric {
+  grid-template-columns: 3fr 2fr;
+}
+
+.panel-card {
+  background: rgba(17, 24, 39, 0.88);
+  border: 1px solid rgba(51, 65, 85, 0.75);
+  border-radius: 12px;
+  padding: clamp(0.75rem, 1.4vw, 1.2rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.card-heading {
+  font-size: clamp(0.95rem, 1.4vw, 1.12rem);
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.card-body {
+  font-size: clamp(0.78rem, 1.15vw, 0.92rem);
+  color: var(--text-secondary);
+  line-height: 1.48;
+}
+
+.card-meta {
+  margin-top: auto;
+  padding-top: 0.45rem;
+  border-top: 1px solid rgba(51, 65, 85, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.tag-pill {
+  display: inline-block;
+  width: fit-content;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.18rem 0.5rem;
+  border-radius: 5px;
+  border: 1px solid;
+}
+
+.comparison-card-head {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-bottom: 0.25rem;
+}
+
+.status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.comparison-list,
+.proof-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.4rem, 0.85vh, 0.65rem);
+}
+
+.comparison-item,
+.proof-point {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  font-size: clamp(0.78rem, 1.18vw, 0.93rem);
+  line-height: 1.42;
+  color: var(--text-secondary);
+}
+
+.bullet-marker {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-top: 0.46em;
+  flex-shrink: 0;
+}
+
+.comparison-footer {
+  margin-top: auto;
+  padding-top: 0.55rem;
+  border-top: 1px solid;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.showcase-media {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.callouts-stack {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.55rem, 1.1vh, 0.85rem);
+}
+
+.callout-card {
+  gap: 0.35rem;
+}
+
+.diagram-layout {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.55rem, 1.1vh, 0.85rem);
+  width: 100%;
+  min-height: 0;
+}
+
+.diagram-figure {
+  background: rgba(17, 24, 39, 0.9);
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  border-radius: 12px;
+  padding: clamp(0.45rem, 0.9vw, 0.75rem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
+.highlights-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: clamp(0.5rem, 1vw, 0.85rem);
+  width: 100%;
+}
+
+.highlight-chip {
+  background: rgba(17, 24, 39, 0.88);
+  border: 1px solid rgba(51, 65, 85, 0.8);
+  border-radius: 9px;
+  padding: 0.5rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.highlight-label {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.highlight-detail {
+  font-size: clamp(0.74rem, 1.05vw, 0.84rem);
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.cards-grid {
+  display: grid;
+  gap: clamp(0.65rem, 1.3vw, 1.1rem);
+  width: 100%;
+}
+
+.cards-grid.cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cards-grid.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.cards-grid.cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.dashboard-layout,
+.table-layout {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.65rem, 1.3vh, 1rem);
+  width: 100%;
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: clamp(0.65rem, 1.3vw, 1.1rem);
+  width: 100%;
+}
+
+.metric-card {
+  gap: 0.25rem;
+}
+
+.metric-label {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.metric-value {
+  font-family: var(--font-mono);
+  font-size: clamp(1.35rem, 2.5vw, 2.15rem);
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.metric-sublabel {
+  font-size: clamp(0.74rem, 1.05vw, 0.85rem);
+  color: var(--text-secondary);
+}
+
+.summary-banner {
+  border: 1px solid rgba(51, 65, 85, 0.8);
+  border-radius: 10px;
+  padding: clamp(0.65rem, 1.2vw, 1rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 12px;
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  background: rgba(17, 24, 39, 0.9);
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: clamp(0.76rem, 1.12vw, 0.88rem);
+}
+
+.data-table th {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  background: rgba(30, 41, 59, 0.95);
+  padding: clamp(0.5rem, 0.9vh, 0.7rem) clamp(0.6rem, 1.1vw, 0.9rem);
+  border-bottom: 1px solid rgba(51, 65, 85, 0.9);
+}
+
+.data-table td {
+  padding: clamp(0.42rem, 0.85vh, 0.65rem) clamp(0.6rem, 1.1vw, 0.9rem);
+  border-bottom: 1px solid rgba(51, 65, 85, 0.5);
+  color: var(--text-secondary);
+  line-height: 1.38;
+}
+
+.data-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.data-table tbody tr:nth-child(even) {
+  background: rgba(30, 41, 59, 0.35);
+}
+
+.code-block {
+  background: #141926;
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  border-radius: 12px;
+  padding: clamp(0.75rem, 1.5vw, 1.25rem);
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: clamp(0.74rem, 1.2vw, 0.92rem);
+  line-height: 1.55;
+  max-height: min(44vh, 360px);
+  overflow-y: auto;
+}
+
+.formula-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.formula-header {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+  border-bottom: 1px solid rgba(51, 65, 85, 0.7);
+  padding-bottom: 0.35rem;
+}
+
+.formula-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.formula-line {
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.verification-box {
+  margin-top: auto;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid;
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* ============================================
+   BOTTOM NAVIGATION & SPEAKER NOTES
+   ============================================ */
+.deck-nav {
+  position: fixed;
+  bottom: 0.65rem;
+  left: clamp(0.75rem, 2.5vw, 2rem);
+  right: clamp(0.75rem, 2.5vw, 2rem);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  z-index: 90;
+  pointer-events: none;
+}
+
+.nav-controls,
+.nav-dots {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  pointer-events: auto;
+}
+
+.nav-dots {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(51, 65, 85, 0.75);
+  border-radius: 999px;
+  padding: 0.32rem 0.65rem;
+}
+
+.nav-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.5);
+  border: none;
+  cursor: pointer;
+  transition: transform 0.25s ease, background-color 0.25s ease;
+  padding: 0;
+}
+
+.nav-dot:hover {
+  background: var(--text-secondary);
+}
+
+.nav-dot.active {
+  background: var(--accent);
+  transform: scale(1.35);
+}
+
+.slide-hint {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  pointer-events: auto;
+}
+
+.notes-drawer {
+  position: fixed;
+  left: clamp(0.75rem, 2.5vw, 2rem);
+  right: clamp(0.75rem, 2.5vw, 2rem);
+  bottom: 3.1rem;
+  max-height: 28vh;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid rgba(168, 85, 247, 0.45);
+  border-radius: 12px;
+  padding: 0.85rem 1.1rem;
+  z-index: 110;
+  box-shadow: 0 -10px 35px rgba(0, 0, 0, 0.55);
+  display: none;
+  flex-direction: column;
+  gap: 0.45rem;
+  overflow-y: auto;
+}
+
+.notes-drawer.open {
+  display: flex;
+}
+
+.notes-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.notes-drawer-body {
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+/* ============================================
+   ANIMATIONS BASE
+   ============================================ */
+.reveal {
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity 0.5s var(--ease-out-expo), transform 0.5s var(--ease-out-expo);
+}
+
+.slide.active .reveal {
+  opacity: 1;
+  transform: none;
+}
+
+/* ============================================
+   RESPONSIVE BREAKPOINTS
+   ============================================ */
+@media (max-width: 960px) {
+  .hero-layout {
+    grid-template-columns: 1fr;
+  }
+  .cards-grid.cols-3,
+  .cards-grid.cols-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .slide-hint,
+  .deck-port-badge {
+    display: none;
+  }
+}
+
+@media (max-height: 700px) {
+  .slide {
+    padding: clamp(2.8rem, 6vh, 3.3rem) clamp(1rem, 2.5vw, 2rem);
+  }
+  .slide-title {
+    font-size: clamp(1.35rem, 3.8vw, 2.3rem);
+  }
+  .slide-heading {
+    font-size: clamp(1.1rem, 2.2vw, 1.55rem);
+  }
+}
+
+@media (max-height: 600px) {
+  .slide-subtitle {
+    display: none;
+  }
+  .nav-dots {
+    display: none;
+  }
+  .slide-hint {
+    display: none;
+  }
+}
+
+@media (max-height: 500px) {
+  .slide {
+    padding: 2.4rem 0.85rem;
+  }
+  .slide-title {
+    font-size: clamp(1.15rem, 3.5vw, 1.75rem);
+  }
+  .slide-body {
+    font-size: clamp(0.75rem, 1.4vw, 0.95rem);
+  }
+}
+
+@media (max-width: 600px) {
+  .split-layout,
+  .split-layout.asymmetric,
+  .grid-2,
+  .cards-grid.cols-2,
+  .cards-grid.cols-3,
+  .cards-grid.cols-4,
+  .hero-badges-grid {
+    grid-template-columns: 1fr;
+  }
+  .nav-dots {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slide,
+  .reveal,
+  .progress-bar,
+  .nav-dot,
+  .ctrl-btn {
+    transition: none;
+  }
+  .reveal {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media print {
+  body {
+    overflow: visible;
+    height: auto;
+  }
+  .deck-stage {
+    height: auto;
+    overflow: visible;
+  }
+  .slide {
+    position: relative;
+    inset: auto;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: none;
+    page-break-after: always;
+    break-after: page;
+    height: 100vh;
+    overflow: hidden;
+  }
+  .deck-header,
+  .deck-nav,
+  .progress-track,
+  .progress-bar,
+  .nav-dots,
+  .notes-drawer {
+    display: none;
+  }
+  .reveal {
+    opacity: 1;
+    transform: none;
+  }
+}
+  </style>
+</head>
+<body>
+  <div class="progress-track" aria-hidden="true"></div>
+  <div id="progressBar" class="progress-bar" style="width: 6.25%;"></div>
+
+  <header class="deck-header">
+    <div class="header-left">
+      <a class="ctrl-btn" href="index.html">&larr; Back to Hub</a>
+      <span class="deck-badge">ChronosFS BFT</span>
+      <span class="deck-port-badge">:7100 - :7104</span>
+    </div>
+    <div class="header-right">
+      <span id="slideCounter" class="slide-counter">01 / 16</span>
+      <button type="button" id="notesBtn" class="ctrl-btn" aria-expanded="false">Notes [N]</button>
+      <button type="button" id="fullscreenBtn" class="ctrl-btn">Fullscreen [F]</button>
+    </div>
+  </header>
+
+  <main class="deck-stage" aria-live="polite">
+<section class="slide active" data-notes="ChronosFS extends our Merkle verification research into a zero-trust distributed virtual filesystem. It exposes standard POSIX file operations through FUSE while defending against malicious Byzantine storage nodes and split-brain network partitions." data-title="ChronosFS: Byzantine Virtual Filesystem" aria-hidden="false">
+  <div class="slide-content">
+<div class="hero-layout">
+  <div class="hero-copy">
+    <div class="pill-badge" style="color: #A855F7; background: rgba(46, 16, 101, 0.65); border-color: rgba(168, 85, 247, 0.45);">
+      <span class="pill-dot" style="background: #A855F7;"></span>
+      <span>DISTRIBUTED STORAGE RESEARCH • TITLE 1</span>
+    </div>
+    <h1 class="slide-title">ChronosFS: Byzantine Fault-Tolerant<br>Distributed Virtual Filesystem</h1>
+    <p class="slide-subtitle">Combining FUSE POSIX Mounts, Merkle-DAG Versioning, 64 KB CAS Chunking, and Quorum-Lease Caching</p>
+    <div class="hero-badges-grid"><div class="hero-badge-card" style="border-color: rgba(168, 85, 247, 0.35);">
+  <span class="hero-badge-label" style="color: #A855F7;">CONSENSUS</span>
+  <span class="hero-badge-value">PBFT (f &lt; N / 3)</span>
+</div>
+<div class="hero-badge-card" style="border-color: rgba(56, 189, 248, 0.35);">
+  <span class="hero-badge-label" style="color: #38BDF8;">STORAGE</span>
+  <span class="hero-badge-value">64 KB CAS Deduplicated</span>
+</div>
+<div class="hero-badge-card" style="border-color: rgba(16, 185, 129, 0.35);">
+  <span class="hero-badge-label" style="color: #10B981;">VIRTUAL VFS</span>
+  <span class="hero-badge-value">POSIX FUSE User Driver</span>
+</div>
+<div class="hero-badge-card" style="border-color: rgba(168, 85, 247, 0.35);">
+  <span class="hero-badge-label" style="color: #A855F7;">CLUSTER</span>
+  <span class="hero-badge-value">5 Nodes (:7100 - :7104)</span>
+</div></div>
+  </div>
+  <div class="hero-visual">
+    <div class="media-frame hero-frame" style="border-color: rgba(168, 85, 247, 0.35); box-shadow: 0 20px 50px -15px rgba(168, 85, 247, 0.28);">
+      <img class="hero-image" src="../assets/hero-chronosfs.png" alt="ChronosFS: Byzantine Virtual Filesystem" />
+    </div>
+  </div>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Conventional network filesystems assume storage servers fail only by crashing. In edge and multi-tenant environments, compromised nodes can equivocate or corrupt blocks silently, motivating ChronosFS content-addressed verification and PBFT consensus." data-title="Centralized Storage Flaws vs Zero-Trust ChronosFS" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #A855F7;">Problem Formulation</div>
+  <h2 class="slide-heading">Centralized Storage Flaws vs Zero-Trust ChronosFS</h2>
+</header>
+<div class="grid-2 stretch-grid">
+<article class="panel-card comparison-card" style="border-color: rgba(239, 68, 68, 0.4); background: linear-gradient(180deg, rgba(69, 10, 10, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #EF4444; box-shadow: 0 0 10px rgba(239, 68, 68, 0.7);"></span>
+    <h3 class="card-heading" style="color: #EF4444;">Traditional NFS / SMB / Ceph Limits</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Single Metadata Bottleneck: Master failure halts all client mounts.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>No Byzantine Defense: Compromised nodes can serve forged blocks.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Lock Contention: Centralized file locks stall concurrent writers.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Silent Bitrot: Corruption hides until slow background scrubs run.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(239, 68, 68, 0.25); color: #EF4444;">Assumes benign crash-only hardware and trusted hosts</div>
+</article>
+<article class="panel-card comparison-card" style="border-color: rgba(168, 85, 247, 0.4); background: linear-gradient(180deg, rgba(46, 16, 101, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #A855F7; box-shadow: 0 0 10px rgba(168, 85, 247, 0.7);"></span>
+    <h3 class="card-heading" style="color: #A855F7;">ChronosFS Zero-Trust Architecture</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #A855F7;"></span><span>Content-Addressed Chunks: Every read verifies BLAKE3 hash inline.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #A855F7;"></span><span>PBFT Consensus: Tolerates up to f arbitrary malicious validators.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #A855F7;"></span><span>Quorum Leases: Ephemeral 1500 ms leases remove master lock servers.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #A855F7;"></span><span>Immutable Merkle-DAG: Instant O(1) snapshots and tamper audit.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(168, 85, 247, 0.25); color: #A855F7;">Mathematically safe even when edge nodes act adversarially</div>
+</article>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="ChronosFS separates the fast data plane from the Byzantine metadata control plane. Bulk 64-kilobyte CAS chunks flow directly to content-addressed storage, while only compact 32-byte Merkle root updates traverse the PBFT consensus cluster." data-title="Four-Layer ChronosFS Subsystem Topology" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #A855F7;">System Architecture</div>
+  <h2 class="slide-heading">Four-Layer ChronosFS Subsystem Topology</h2>
+</header>
+<div class="diagram-layout">
+  <figure class="diagram-figure" style="border-color: rgba(168, 85, 247, 0.35);">
+    <img class="diagram-image" src="../assets/chronosfs-architecture.png" alt="Layered data and consensus path from POSIX FUSE interception down to CAS chunks and PBFT validators." />
+    <figcaption class="slide-caption">Layered data and consensus path from POSIX FUSE interception down to CAS chunks and PBFT validators.</figcaption>
+  </figure>
+  <div class="highlights-strip"><div class="highlight-chip" style="border-color: rgba(56, 189, 248, 0.35);">
+  <span class="highlight-label" style="color: #38BDF8;">1. FUSE Driver</span>
+  <span class="highlight-detail">Intercepts open, read, write, and fsync calls in user space without kernel panic risk.</span>
+</div>
+<div class="highlight-chip" style="border-color: rgba(168, 85, 247, 0.35);">
+  <span class="highlight-label" style="color: #A855F7;">2. Quorum Leases</span>
+  <span class="highlight-detail">Grants 1500 ms ephemeral read/write leases across 2f + 1 leaseholder nodes.</span>
+</div>
+<div class="highlight-chip" style="border-color: rgba(16, 185, 129, 0.35);">
+  <span class="highlight-label" style="color: #10B981;">3. Merkle-DAG</span>
+  <span class="highlight-detail">Indexes immutable 64 KB BLAKE3 chunks into versioned directory graphs.</span>
+</div>
+<div class="highlight-chip" style="border-color: rgba(245, 158, 11, 0.35);">
+  <span class="highlight-label" style="color: #F59E0B;">4. PBFT Cluster</span>
+  <span class="highlight-detail">Validates metadata root transitions across N ≥ 3f + 1 signed validator replicas.</span>
+</div></div>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="By implementing the virtual driver in FUSE user space, any unmodified database, editor, or compiler sees a local drive while gaining Byzantine integrity and versioned snapshots underneath." data-title="FUSE User-Space Virtual Driver Mount" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #A855F7;">POSIX Interface</div>
+  <h2 class="slide-heading">FUSE User-Space Virtual Driver Mount</h2>
+</header>
+<div class="cards-grid cols-2"><article class="panel-card feature-card" style="border-top: 3px solid #A855F7;">
+  <span class="tag-pill" style="color: #A855F7; background: rgba(46, 16, 101, 0.7); border-color: rgba(168, 85, 247, 0.4);">NATIVE MOUNT</span>
+  <h3 class="card-heading">Standard Drive Letter Access</h3>
+  <p class="card-body">Mounts directly as Z:\ on Windows or /mnt/chronos on Linux so legacy apps need zero code changes.</p>
+<div class="card-meta" style="color: #A855F7;">Transparent POSIX ABI</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #38BDF8;">
+  <span class="tag-pill" style="color: #38BDF8; background: rgba(12, 74, 110, 0.7); border-color: rgba(56, 189, 248, 0.4);">KERNEL SAFETY</span>
+  <h3 class="card-heading">User-Space Fault Isolation</h3>
+  <p class="card-body">Running inside FUSE isolates filesystem driver bugs from the OS kernel, preventing host crashes.</p>
+<div class="card-meta" style="color: #38BDF8;">Zero kernel modules</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #10B981;">
+  <span class="tag-pill" style="color: #10B981; background: rgba(6, 78, 59, 0.7); border-color: rgba(16, 185, 129, 0.4);">READ PATH</span>
+  <h3 class="card-heading">Byte-Offset Chunk Resolution</h3>
+  <p class="card-body">open() and read() map byte offsets to Merkle-DAG leaf hashes and verify chunks on arrival.</p>
+<div class="card-meta" style="color: #10B981;">Inline bitrot detection</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #F59E0B;">
+  <span class="tag-pill" style="color: #F59E0B; background: rgba(69, 26, 3, 0.7); border-color: rgba(245, 158, 11, 0.4);">WRITE PATH</span>
+  <h3 class="card-heading">Buffered Hash &amp; Lease Commit</h3>
+  <p class="card-body">write() and fsync() chunk dirty buffers into 64 KB blocks and acquire a write lease before commit.</p>
+<div class="card-meta" style="color: #F59E0B;">Atomic revision commits</div>
+</article></div>
+  </div>
+</section>
+<section class="slide" data-notes="Rabin fingerprinting anchors chunk boundaries to data content rather than fixed byte offsets. When a user inserts text at the start of a multi-megabyte file, only the affected chunk changes while all remaining 64-kilobyte chunks reuse existing hashes." data-title="Rabin Rolling Hash CAS vs Fixed-Block Storage" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #A855F7;">Storage Primitives</div>
+  <h2 class="slide-heading">Rabin Rolling Hash CAS vs Fixed-Block Storage</h2>
+</header>
+<div class="grid-2 stretch-grid">
+<article class="panel-card comparison-card" style="border-color: rgba(239, 68, 68, 0.4); background: linear-gradient(180deg, rgba(69, 10, 10, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #EF4444; box-shadow: 0 0 10px rgba(239, 68, 68, 0.7);"></span>
+    <h3 class="card-heading" style="color: #EF4444;">Fixed-Offset Block Chunking</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Inserting 1 byte shifts every subsequent block offset.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>All downstream chunk hashes change across the entire file.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Forces full-file re-uploads after minor header edits.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Severe write amplification across revision histories.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(239, 68, 68, 0.25); color: #EF4444;">Poor deduplication across edited documents and VM images</div>
+</article>
+<article class="panel-card comparison-card" style="border-color: rgba(168, 85, 247, 0.4); background: linear-gradient(180deg, rgba(46, 16, 101, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #A855F7; box-shadow: 0 0 10px rgba(168, 85, 247, 0.7);"></span>
+    <h3 class="card-heading" style="color: #A855F7;">ChronosFS Rabin Rolling CAS (~64 KB)</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #A855F7;"></span><span>Content-defined boundaries track byte patterns, not offsets.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #A855F7;"></span><span>Prefix edits alter only the first chunk; tail hashes stay identical.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #A855F7;"></span><span>Two-tier store (/chunks/h[0..2]/h[2..64]) eliminates duplicates.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #A855F7;"></span><span>Achieves 65% - 85% raw savings on VM images and revisions.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(168, 85, 247, 0.25); color: #A855F7;">Zero duplicate writes; every chunk verified by content hash</div>
+</article>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Because CAS blocks are immutable and never overwritten in place, snapshots and rollbacks reduce to constant-time pointer swaps. Even if ransomware encrypts mounted files, historical Merkle roots remain intact for immediate recovery." data-title="Merkle-DAG Versioning &amp; Instant O(1) Rollbacks" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #A855F7;">Version Management</div>
+  <h2 class="slide-heading">Merkle-DAG Versioning &amp; Instant O(1) Rollbacks</h2>
+</header>
+<div class="cards-grid cols-3"><article class="panel-card feature-card" style="border-top: 3px solid #A855F7;">
+  <span class="tag-pill" style="color: #A855F7; background: rgba(46, 16, 101, 0.7); border-color: rgba(168, 85, 247, 0.4);">IMMUTABLE DAG</span>
+  <h3 class="card-heading">Git-Like Root Commits</h3>
+  <p class="card-body">Every directory and file forms an immutable DAG vertex where updates produce a new signed root hash.</p>
+<div class="card-meta" style="color: #A855F7;">Preserves full audit trail</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #10B981;">
+  <span class="tag-pill" style="color: #10B981; background: rgba(6, 78, 59, 0.7); border-color: rgba(16, 185, 129, 0.4);">O(1) SNAPSHOTS</span>
+  <h3 class="card-heading">Sub-5 ms Pointer Capture</h3>
+  <p class="card-body">Snapshots persist only a 32-byte root pointer, sharing 99% of unchanged chunks across revisions.</p>
+<div class="card-meta" style="color: #10B981;">&lt; 5 ms snapshot latency</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #38BDF8;">
+  <span class="tag-pill" style="color: #38BDF8; background: rgba(12, 74, 110, 0.7); border-color: rgba(56, 189, 248, 0.4);">RANSOMWARE SHIELD</span>
+  <h3 class="card-heading">Append-Only Rollback</h3>
+  <p class="card-body">Malicious encryption writes new branches only; chronos-fs rollback &lt;hash&gt; restores clean state.</p>
+<div class="card-meta" style="color: #38BDF8;">Zero data copy on revert</div>
+</article></div>
+  </div>
+</section>
+<section class="slide" data-notes="This formal complexity bound explains why ChronosFS scales storage with unique content volume rather than total version count, while keeping cryptographic chunk verification logarithmic in file chunk count." data-title="CAS Deduplication &amp; Merkle Proof Complexity" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #A855F7;">Efficiency Bounds</div>
+  <h2 class="slide-heading">CAS Deduplication &amp; Merkle Proof Complexity</h2>
+</header>
+<div class="split-layout proof-layout">
+  <div class="code-block formula-panel" style="border-color: rgba(168, 85, 247, 0.45);">
+    <div class="formula-header">FORMAL SPECIFICATION</div>
+    <div class="formula-lines"><div class="formula-line">Storage Overhead:   O(|V_unique|) ≪ Σᵢ Size(Fᵢ)</div>
+<div class="formula-line">Inclusion Proof:    O(log₂ M) branch hashes for M chunks</div>
+<div class="formula-line">Snapshot Cost:      O(1) = single 32-byte Merkle root write</div>
+<div class="formula-line">Rabin Boundary:     Avg 64 KB chunk → 74.2% benchmark savings</div></div>
+  </div>
+  <div class="panel-card proof-explanation">
+    <h3 class="card-heading" style="color: #A855F7;">Cryptographic Storage Scaling Properties</h3>
+    <ul class="proof-list"><li class="proof-point"><span class="bullet-marker" style="background: #A855F7;"></span><span>Physical disk writes occur strictly for previously unseen unique content vertices V_unique.</span></li>
+<li class="proof-point"><span class="bullet-marker" style="background: #A855F7;"></span><span>Clients verify any remote chunk using O(log₂ M) sibling hashes without scanning siblings.</span></li>
+<li class="proof-point"><span class="bullet-marker" style="background: #A855F7;"></span><span>Read amplification stays constant regardless of snapshot history depth.</span></li>
+<li class="proof-point"><span class="bullet-marker" style="background: #A855F7;"></span><span>Bitrot or tampered CAS blocks mismatch their content address on first read.</span></li></ul>
+<div class="verification-box" style="border-color: rgba(168, 85, 247, 0.4); background: rgba(46, 16, 101, 0.4); color: #A855F7;">Validated across multi-revision document and VM image workloads</div>
+  </div>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Traditional distributed lock managers stall forever when a lock-holding client disconnects. ChronosFS replaces permanent locks with 1500-millisecond quorum leases that expire deterministically when a writer goes silent." data-title="Quorum-Lease Protocol: Ephemeral Time Locks" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #A855F7;">Concurrency Control</div>
+  <h2 class="slide-heading">Quorum-Lease Protocol: Ephemeral Time Locks</h2>
+</header>
+<div class="cards-grid cols-3"><article class="panel-card feature-card" style="border-top: 3px solid #A855F7;">
+  <span class="tag-pill" style="color: #A855F7; background: rgba(46, 16, 101, 0.7); border-color: rgba(168, 85, 247, 0.4);">LEASE WINDOW</span>
+  <h3 class="card-heading">Bounded 1500 ms Leases</h3>
+  <p class="card-body">Writers obtain ephemeral read/write leases (T_lease = 1500 ms) from a 2f + 1 validator quorum.</p>
+<div class="card-meta" style="color: #A855F7;">No centralized lock master</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #38BDF8;">
+  <span class="tag-pill" style="color: #38BDF8; background: rgba(12, 74, 110, 0.7); border-color: rgba(56, 189, 248, 0.4);">SELF-EXPIRY</span>
+  <h3 class="card-heading">Deadlock-Free Recovery</h3>
+  <p class="card-body">If a client crashes mid-edit, its lease expires automatically after 1500 ms without coordinator intervention.</p>
+<div class="card-meta" style="color: #38BDF8;">Zero stale orphan locks</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #10B981;">
+  <span class="tag-pill" style="color: #10B981; background: rgba(6, 78, 59, 0.7); border-color: rgba(16, 185, 129, 0.4);">WRITE BARRIER</span>
+  <h3 class="card-heading">Ordered PBFT Admission</h3>
+  <p class="card-body">Exclusive write leases serialize root proposals into PBFT while allowing concurrent non-exclusive readers.</p>
+<div class="card-meta" style="color: #10B981;">High read concurrency</div>
+</article></div>
+  </div>
+</section>
+<section class="slide" data-notes="Cache coherence combines active invalidation vectors with dirty write barriers. A client never exposes partial writes to the shared Merkle-DAG if its 1500-millisecond lease expires before fsync completes." data-title="Client Cache Invalidation &amp; Dirty Write Barriers" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #A855F7;">Cache Coherence</div>
+  <h2 class="slide-heading">Client Cache Invalidation &amp; Dirty Write Barriers</h2>
+</header>
+<div class="grid-2 stretch-grid">
+<article class="panel-card comparison-card" style="border-color: rgba(56, 189, 248, 0.4); background: linear-gradient(180deg, rgba(12, 74, 110, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #38BDF8; box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);"></span>
+    <h3 class="card-heading" style="color: #38BDF8;">Client-Side Cache Invalidation</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Read leases validate locally cached 64 KB CAS blocks.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Granting a write lease broadcasts an invalidation vector.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Expired read leases force root re-check with validators.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #38BDF8;"></span><span>Eliminates silent stale-cache reads across edge mounts.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(56, 189, 248, 0.25); color: #38BDF8;">Linearizable freshness within bounded lease windows</div>
+</article>
+<article class="panel-card comparison-card" style="border-color: rgba(245, 158, 11, 0.4); background: linear-gradient(180deg, rgba(69, 26, 3, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #F59E0B; box-shadow: 0 0 10px rgba(245, 158, 11, 0.7);"></span>
+    <h3 class="card-heading" style="color: #F59E0B;">Dirty Write Barrier Engine</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Buffers dirty writes in user RAM until fsync() or 64 KB.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Barrier ordering prevents out-of-sequence block commits.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Aborts partial writes atomically if lease expires in transit.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #F59E0B;"></span><span>Commits reach Merkle-DAG only after full quorum seal.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(245, 158, 11, 0.25); color: #F59E0B;">Zero torn writes or half-flushed file corruption</div>
+</article>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Unlike Raft or Paxos which only handle fail-stop crashes, ChronosFS defends against active adversaries that equivocate, replay old leases, or corrupt stored bytes. Every layer pairs cryptographic verification with PBFT quorums." data-title="Byzantine Adversary Attack &amp; Defense Matrix" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #EF4444;">Threat Modeling</div>
+  <h2 class="slide-heading">Byzantine Adversary Attack &amp; Defense Matrix</h2>
+</header>
+<div class="table-layout">
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th scope="col">Byzantine Attack</th><th scope="col">Adversary Behavior</th><th scope="col">ChronosFS Defense</th><th scope="col">Guarantee</th></tr></thead>
+      <tbody><tr><td>Equivocation</td><td>Signs two conflicting roots</td><td>PBFT 2f + 1 Prepare/Commit</td><td>Blocks split root</td></tr>
+<tr><td>Forged History</td><td>Alters timestamps/commits</td><td>Immutable Merkle-DAG hashes</td><td>Hash chain rejects</td></tr>
+<tr><td>Lease Replay</td><td>Rebroadcasts expired lease</td><td>Monotonic nonce + TTL check</td><td>Replay dropped</td></tr>
+<tr><td>Silent Bitrot</td><td>Modifies stored CAS bytes</td><td>BLAKE3 content-address check</td><td>Detected on read</td></tr></tbody>
+    </table>
+  </div>
+<div class="summary-banner" style="border-left: 4px solid #EF4444; background: linear-gradient(90deg, rgba(69, 10, 10, 0.4) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <h3 class="card-heading" style="color: #EF4444;">Beyond Crash Fault Tolerance (Raft / Paxos)</h3>
+  <p class="card-body">Raft assumes nodes are honest; ChronosFS neutralizes active deception up to f = ⌊(N − 1) / 3⌋ malicious nodes.</p>
+</div>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Metadata root transitions run through Practical Byzantine Fault Tolerance in three phases. Because only 32-byte root pointers and metadata descriptors enter PBFT, consensus latency stays under 5 milliseconds." data-title="PBFT Three-Phase Metadata Commit Pipeline" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #A855F7;">Consensus Protocol</div>
+  <h2 class="slide-heading">PBFT Three-Phase Metadata Commit Pipeline</h2>
+</header>
+<div class="cards-grid cols-3"><article class="panel-card feature-card" style="border-top: 3px solid #38BDF8;">
+  <span class="tag-pill" style="color: #38BDF8; background: rgba(12, 74, 110, 0.7); border-color: rgba(56, 189, 248, 0.4);">PHASE 1</span>
+  <h3 class="card-heading">PRE-PREPARE Proposal</h3>
+  <p class="card-body">Primary validator assigns a sequence number to the new Merkle Root update and broadcasts a signed proposal.</p>
+<div class="card-meta" style="color: #38BDF8;">Ed25519 primary signature</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #A855F7;">
+  <span class="tag-pill" style="color: #A855F7; background: rgba(46, 16, 101, 0.7); border-color: rgba(168, 85, 247, 0.4);">PHASE 2</span>
+  <h3 class="card-heading">PREPARE Verification</h3>
+  <p class="card-body">Replicas validate signatures and sequence order, broadcasting Prepare until 2f + 1 agree on ordering.</p>
+<div class="card-meta" style="color: #A855F7;">2f + 1 Prepare quorum</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #10B981;">
+  <span class="tag-pill" style="color: #10B981; background: rgba(6, 78, 59, 0.7); border-color: rgba(16, 185, 129, 0.4);">PHASE 3</span>
+  <h3 class="card-heading">COMMIT Finalization</h3>
+  <p class="card-body">Replicas exchange Commit proofs; collecting 2f + 1 commits seals the new Merkle root permanently.</p>
+<div class="card-meta" style="color: #10B981;">4.8 ms median commit</div>
+</article></div>
+  </div>
+</section>
+<section class="slide" data-notes="This pigeonhole intersection proof establishes strict safety. With N at least 3f plus 1, any two quorums of size 2f plus 1 share at least f plus 1 nodes, guaranteeing an honest witness that prevents conflicting filesystem roots." data-title="Quorum Intersection &amp; Non-Equivocation Proof" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #A855F7;">Formal Verification</div>
+  <h2 class="slide-heading">Quorum Intersection &amp; Non-Equivocation Proof</h2>
+</header>
+<div class="split-layout proof-layout">
+  <div class="code-block formula-panel" style="border-color: rgba(168, 85, 247, 0.45);">
+    <div class="formula-header">FORMAL SPECIFICATION</div>
+    <div class="formula-lines"><div class="formula-line">System Bound:         N ≥ 3f + 1   →   f = ⌊(N − 1) / 3⌋</div>
+<div class="formula-line">Quorum Intersection:  |Q₁ ∩ Q₂| = (2f + 1) + (2f + 1) − (3f + 1) = f + 1</div>
+<div class="formula-line">Honest Witness:       (f + 1) − f ≥ 1 honest node in Q₁ ∩ Q₂</div>
+<div class="formula-line">Safety Theorem:       Honest node signs one root per view → no fork</div></div>
+  </div>
+  <div class="panel-card proof-explanation">
+    <h3 class="card-heading" style="color: #A855F7;">Why Conflicting Merkle Roots Cannot Both Commit</h3>
+    <ul class="proof-list"><li class="proof-point"><span class="bullet-marker" style="background: #A855F7;"></span><span>Any two valid PBFT quorums Q₁ and Q₂ of size 2f + 1 overlap in at least f + 1 nodes.</span></li>
+<li class="proof-point"><span class="bullet-marker" style="background: #A855F7;"></span><span>Since at most f nodes are Byzantine, at least one honest validator belongs to both.</span></li>
+<li class="proof-point"><span class="bullet-marker" style="background: #A855F7;"></span><span>Honest validators sign at most one Prepare per sequence number and view.</span></li>
+<li class="proof-point"><span class="bullet-marker" style="background: #A855F7;"></span><span>Therefore two divergent filesystem states can never both collect 2f + 1 commits.</span></li></ul>
+<div class="verification-box" style="border-color: rgba(168, 85, 247, 0.4); background: rgba(46, 16, 101, 0.4); color: #A855F7;">With N = 5 nodes (:7100 - :7104), f = 1 malicious node is tolerated safely</div>
+  </div>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="During a network split, only the majority component can renew 2f plus 1 leases. Once 1500 milliseconds elapse, the minority side drops cleanly to read-only mode, mathematically ruling out divergent writes." data-title="Split-Brain Prevention via Lease Expiration" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #A855F7;">Network Partitions</div>
+  <h2 class="slide-heading">Split-Brain Prevention via Lease Expiration</h2>
+</header>
+<div class="grid-2 stretch-grid">
+<article class="panel-card comparison-card" style="border-color: rgba(16, 185, 129, 0.4); background: linear-gradient(180deg, rgba(6, 78, 59, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #10B981; box-shadow: 0 0 10px rgba(16, 185, 129, 0.7);"></span>
+    <h3 class="card-heading" style="color: #10B981;">Majority Partition (&gt; N / 2)</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #10B981;"></span><span>Assembles valid 2f + 1 PBFT and leaseholder quorum.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #10B981;"></span><span>Issues new ephemeral write leases every 1500 ms.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #10B981;"></span><span>Appends verified file revisions to the Merkle-DAG.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #10B981;"></span><span>Maintains full POSIX read and write availability.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(16, 185, 129, 0.25); color: #10B981;">At most one partition can hold a majority quorum</div>
+</article>
+<article class="panel-card comparison-card" style="border-color: rgba(239, 68, 68, 0.4); background: linear-gradient(180deg, rgba(69, 10, 10, 0.22) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <div class="comparison-card-head">
+    <span class="status-dot" style="background: #EF4444; box-shadow: 0 0 10px rgba(239, 68, 68, 0.7);"></span>
+    <h3 class="card-heading" style="color: #EF4444;">Minority Partition (≤ N / 2)</h3>
+  </div>
+  <ul class="comparison-list"><li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Cannot collect 2f + 1 leaseholder acknowledgments.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Existing write leases expire monotonically in 1500 ms.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Automatically degrades mount to Read-Only state.</span></li>
+<li class="comparison-item"><span class="bullet-marker" style="background: #EF4444;"></span><span>Conflicting split-brain writes become impossible.</span></li></ul>
+<div class="comparison-footer" style="border-color: rgba(239, 68, 68, 0.25); color: #EF4444;">Serves immutable historical snapshots safely until heal</div>
+</article>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="Cryptographic overhead is kept negligible by pairing SIMD-accelerated BLAKE3 for bulk chunking with compact 64-byte Ed25519 signatures for PBFT consensus messages." data-title="BLAKE3 SIMD Hashing, Ed25519 &amp; Merkle Proofs" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #A855F7;">Cryptographic Suite</div>
+  <h2 class="slide-heading">BLAKE3 SIMD Hashing, Ed25519 &amp; Merkle Proofs</h2>
+</header>
+<div class="cards-grid cols-3"><article class="panel-card feature-card" style="border-top: 3px solid #38BDF8;">
+  <span class="tag-pill" style="color: #38BDF8; background: rgba(12, 74, 110, 0.7); border-color: rgba(56, 189, 248, 0.4);">CHUNK HASHING</span>
+  <h3 class="card-heading">BLAKE3 at &gt; 3 GB/s</h3>
+  <p class="card-body">SIMD-accelerated BLAKE3 hashes 64 KB chunks faster than NVMe disk bandwidth with zero CPU bottleneck.</p>
+<div class="card-meta" style="color: #38BDF8;">SIMD AVX2 / NEON ready</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #A855F7;">
+  <span class="tag-pill" style="color: #A855F7; background: rgba(46, 16, 101, 0.7); border-color: rgba(168, 85, 247, 0.4);">SIGNATURES</span>
+  <h3 class="card-heading">Ed25519 Consensus Auth</h3>
+  <p class="card-body">Every Pre-Prepare, Prepare, and Commit packet carries fast elliptic-curve Ed25519 validator signatures.</p>
+<div class="card-meta" style="color: #A855F7;">64-byte compact sigs</div>
+</article>
+<article class="panel-card feature-card" style="border-top: 3px solid #10B981;">
+  <span class="tag-pill" style="color: #10B981; background: rgba(6, 78, 59, 0.7); border-color: rgba(16, 185, 129, 0.4);">REPLAY GUARD</span>
+  <h3 class="card-heading">Monotonic Nonce Windows</h3>
+  <p class="card-body">Sequence numbers and timestamp nonces reject captured PBFT messages and stale lease renewals.</p>
+<div class="card-meta" style="color: #10B981;">Zero replay acceptance</div>
+</article></div>
+  </div>
+</section>
+<section class="slide" data-notes="Empirical evaluation shows that separating bulk CAS storage from metadata PBFT keeps read throughput at 1.45 gigabytes per second and consensus latency below 5 milliseconds." data-title="ChronosFS Throughput, IOPS &amp; Deduplication Metrics" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #A855F7;">Empirical Evaluation</div>
+  <h2 class="slide-heading">ChronosFS Throughput, IOPS &amp; Deduplication Metrics</h2>
+</header>
+<div class="dashboard-layout">
+  <div class="metrics-grid"><article class="panel-card metric-card" style="border-color: rgba(16, 185, 129, 0.38);">
+  <div class="metric-label">CAS WRITE IOPS</div>
+  <div class="metric-value" style="color: #10B981;">45,000</div>
+  <div class="metric-sublabel">64 KB deduplicated writes</div>
+</article>
+<article class="panel-card metric-card" style="border-color: rgba(56, 189, 248, 0.38);">
+  <div class="metric-label">READ THROUGHPUT</div>
+  <div class="metric-value" style="color: #38BDF8;">1.45 GB/s</div>
+  <div class="metric-sublabel">Cached FUSE stream reads</div>
+</article>
+<article class="panel-card metric-card" style="border-color: rgba(168, 85, 247, 0.38);">
+  <div class="metric-label">DEDUPLICATION</div>
+  <div class="metric-value" style="color: #A855F7;">74.2%</div>
+  <div class="metric-sublabel">Space saved across revisions</div>
+</article>
+<article class="panel-card metric-card" style="border-color: rgba(245, 158, 11, 0.38);">
+  <div class="metric-label">PBFT LATENCY</div>
+  <div class="metric-value" style="color: #F59E0B;">4.8 ms</div>
+  <div class="metric-sublabel">10GbE metadata root commit</div>
+</article></div>
+  <div class="summary-banner" style="border-left: 4px solid #A855F7; background: linear-gradient(90deg, rgba(46, 16, 101, 0.45) 0%, rgba(17, 24, 39, 0.92) 100%);">
+    <h3 class="card-heading" style="color: #A855F7;">PERFORMANCE BENCHMARK SUMMARY</h3>
+    <p class="card-body">ChronosFS sustains near-native SSD read throughput at 1.45 GB/s and 45,000 write IOPS while bounding three-phase PBFT metadata commits to 4.8 ms over 10GbE fabrics.</p>
+  </div>
+</div>
+  </div>
+</section>
+<section class="slide" data-notes="To conclude ChronosFS, we have combined user-space FUSE ergonomics with Byzantine-resilient PBFT consensus and O(1) Merkle-DAG snapshots. The committee floor is open for storage and formal safety questions." data-title="ChronosFS Contributions &amp; Defense Q&amp;A Summary" aria-hidden="true">
+  <div class="slide-content">
+<header class="slide-header">
+  <div class="slide-category" style="color: #A855F7;">Academic Defense</div>
+  <h2 class="slide-heading">ChronosFS Contributions &amp; Defense Q&amp;A Summary</h2>
+</header>
+<div class="table-layout">
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th scope="col">Subsystem</th><th scope="col">Mechanism</th><th scope="col">Key Quantitative Bound</th><th scope="col">Defense Proof</th></tr></thead>
+      <tbody><tr><td>Virtual VFS</td><td>FUSE User-Space Mount</td><td>Native POSIX calls</td><td>Kernel-crash safe</td></tr>
+<tr><td>Storage Engine</td><td>64 KB Rabin CAS + BLAKE3</td><td>74.2% space savings</td><td>Inline bitrot check</td></tr>
+<tr><td>Concurrency</td><td>Quorum-Lease Cache</td><td>T_lease = 1500 ms (2f + 1)</td><td>Zero split-brain</td></tr>
+<tr><td>Consensus</td><td>PBFT + Merkle-DAG</td><td>Tolerates f = ⌊(N−1)/3⌋</td><td>Q₁ ∩ Q₂ ≥ f + 1</td></tr></tbody>
+    </table>
+  </div>
+<div class="summary-banner" style="border-left: 4px solid #A855F7; background: linear-gradient(90deg, rgba(46, 16, 101, 0.4) 0%, rgba(17, 24, 39, 0.92) 100%);">
+  <h3 class="card-heading" style="color: #A855F7;">COMMITTEE EXAMINATION READINESS</h3>
+  <p class="card-body">Ready for questions on FUSE write barriers, Rabin deduplication, quorum intersection, and partition safety.</p>
+</div>
+</div>
+  </div>
+</section>
+  </main>
+
+  <aside id="notesDrawer" class="notes-drawer" aria-label="Speaker Notes">
+    <div class="notes-drawer-head">
+      <span id="notesTitle">Speaker Notes - 01 / 16 (ChronosFS: Byzantine Virtual Filesystem)</span>
+      <button type="button" id="closeNotesBtn" class="ctrl-btn">Close [Esc]</button>
+    </div>
+    <p id="notesBody" class="notes-drawer-body">ChronosFS extends our Merkle verification research into a zero-trust distributed virtual filesystem. It exposes standard POSIX file operations through FUSE while defending against malicious Byzantine storage nodes and split-brain network partitions.</p>
+  </aside>
+
+  <nav class="deck-nav" aria-label="Slide Navigation">
+    <div class="nav-controls">
+      <button type="button" id="prevBtn" class="ctrl-btn" disabled>&larr; Prev</button>
+      <button type="button" id="nextBtn" class="ctrl-btn">Next &rarr;</button>
+    </div>
+    <div class="nav-dots" role="tablist" aria-label="Slide Dots"><button type="button" class="nav-dot active" data-slide-index="0" aria-label="Go to slide 1"></button><button type="button" class="nav-dot" data-slide-index="1" aria-label="Go to slide 2"></button><button type="button" class="nav-dot" data-slide-index="2" aria-label="Go to slide 3"></button><button type="button" class="nav-dot" data-slide-index="3" aria-label="Go to slide 4"></button><button type="button" class="nav-dot" data-slide-index="4" aria-label="Go to slide 5"></button><button type="button" class="nav-dot" data-slide-index="5" aria-label="Go to slide 6"></button><button type="button" class="nav-dot" data-slide-index="6" aria-label="Go to slide 7"></button><button type="button" class="nav-dot" data-slide-index="7" aria-label="Go to slide 8"></button><button type="button" class="nav-dot" data-slide-index="8" aria-label="Go to slide 9"></button><button type="button" class="nav-dot" data-slide-index="9" aria-label="Go to slide 10"></button><button type="button" class="nav-dot" data-slide-index="10" aria-label="Go to slide 11"></button><button type="button" class="nav-dot" data-slide-index="11" aria-label="Go to slide 12"></button><button type="button" class="nav-dot" data-slide-index="12" aria-label="Go to slide 13"></button><button type="button" class="nav-dot" data-slide-index="13" aria-label="Go to slide 14"></button><button type="button" class="nav-dot" data-slide-index="14" aria-label="Go to slide 15"></button><button type="button" class="nav-dot" data-slide-index="15" aria-label="Go to slide 16"></button></div>
+    <div class="slide-hint">Arrows / Space / Home / End / [N] / [F]</div>
+  </nav>
+
+  <script>
+(() => {
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const dots = Array.from(document.querySelectorAll('.nav-dot'));
+  const progressBar = document.getElementById('progressBar');
+  const slideCounter = document.getElementById('slideCounter');
+  const notesDrawer = document.getElementById('notesDrawer');
+  const notesBtn = document.getElementById('notesBtn');
+  const notesTitle = document.getElementById('notesTitle');
+  const notesBody = document.getElementById('notesBody');
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const fullscreenBtn = document.getElementById('fullscreenBtn');
+  const closeNotesBtn = document.getElementById('closeNotesBtn');
+
+  const total = slides.length || 16;
+  const padWidth = Math.max(2, String(total).length);
+  let currentIndex = 0;
+  let notesOpen = false;
+  let touchStartX = 0;
+  let touchStartY = 0;
+
+  const formatCounter = (idx) => {
+    const cur = String(idx + 1).padStart(padWidth, '0');
+    const max = String(total).padStart(padWidth, '0');
+    return cur + ' / ' + max;
+  };
+
+  const renderState = () => {
+    slides.forEach((slideEl, idx) => {
+      const isActive = idx === currentIndex;
+      slideEl.classList.toggle('active', isActive);
+      slideEl.setAttribute('aria-hidden', isActive ? 'false' : 'true');
+    });
+
+    dots.forEach((dot, idx) => {
+      const isActive = idx === currentIndex;
+      dot.classList.toggle('active', isActive);
+      dot.setAttribute('aria-current', isActive ? 'step' : 'false');
+    });
+
+    if (progressBar) {
+      const pct = total > 0 ? ((currentIndex + 1) / total) * 100 : 100;
+      progressBar.style.width = pct.toFixed(2) + '%';
+    }
+
+    if (slideCounter) {
+      slideCounter.textContent = formatCounter(currentIndex);
+    }
+
+    const activeSlide = slides[currentIndex];
+    if (activeSlide && notesBody && notesTitle) {
+      const noteText = activeSlide.getAttribute('data-notes') || '';
+      const slideLabel = activeSlide.getAttribute('data-title') || ('Slide ' + (currentIndex + 1));
+      notesTitle.textContent = 'Speaker Notes - ' + formatCounter(currentIndex) + ' (' + slideLabel + ')';
+      notesBody.textContent = noteText;
+    }
+
+    if (prevBtn) {
+      prevBtn.disabled = currentIndex === 0;
+    }
+    if (nextBtn) {
+      nextBtn.disabled = currentIndex >= total - 1;
+    }
+  };
+
+  const goToSlide = (targetIndex) => {
+    if (total === 0) return;
+    const clamped = Math.max(0, Math.min(total - 1, targetIndex));
+    if (clamped !== currentIndex) {
+      currentIndex = clamped;
+      renderState();
+    }
+  };
+
+  const nextSlide = () => goToSlide(currentIndex + 1);
+  const prevSlide = () => goToSlide(currentIndex - 1);
+
+  const toggleNotes = (forceState) => {
+    notesOpen = typeof forceState === 'boolean' ? forceState : !notesOpen;
+    if (notesDrawer) {
+      notesDrawer.classList.toggle('open', notesOpen);
+    }
+    if (notesBtn) {
+      notesBtn.classList.toggle('is-active', notesOpen);
+      notesBtn.setAttribute('aria-expanded', notesOpen ? 'true' : 'false');
+    }
+  };
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => undefined);
+    } else {
+      document.exitFullscreen?.().catch(() => undefined);
+    }
+  };
+
+  if (prevBtn) prevBtn.addEventListener('click', prevSlide);
+  if (nextBtn) nextBtn.addEventListener('click', nextSlide);
+  if (notesBtn) notesBtn.addEventListener('click', () => toggleNotes());
+  if (closeNotesBtn) closeNotesBtn.addEventListener('click', () => toggleNotes(false));
+  if (fullscreenBtn) fullscreenBtn.addEventListener('click', toggleFullscreen);
+
+  dots.forEach((dot) => {
+    dot.addEventListener('click', () => {
+      const raw = dot.getAttribute('data-slide-index');
+      const idx = raw ? Number.parseInt(raw, 10) : 0;
+      if (!Number.isNaN(idx)) {
+        goToSlide(idx);
+      }
+    });
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+      return;
+    }
+
+    if (event.key === 'ArrowRight' || event.key === ' ' || event.key === 'PageDown') {
+      event.preventDefault();
+      nextSlide();
+    } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
+      event.preventDefault();
+      prevSlide();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      goToSlide(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      goToSlide(total - 1);
+    } else if (event.key === 'n' || event.key === 'N') {
+      event.preventDefault();
+      toggleNotes();
+    } else if (event.key === 'f' || event.key === 'F') {
+      event.preventDefault();
+      toggleFullscreen();
+    } else if (event.key === 'Escape') {
+      if (notesOpen) {
+        event.preventDefault();
+        toggleNotes(false);
+      }
+    }
+  });
+
+  document.addEventListener('touchstart', (event) => {
+    if (event.changedTouches && event.changedTouches.length > 0) {
+      touchStartX = event.changedTouches[0].clientX;
+      touchStartY = event.changedTouches[0].clientY;
+    }
+  }, { passive: true });
+
+  document.addEventListener('touchend', (event) => {
+    if (!event.changedTouches || event.changedTouches.length === 0) return;
+    const dx = event.changedTouches[0].clientX - touchStartX;
+    const dy = event.changedTouches[0].clientY - touchStartY;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
+      if (dx < 0) {
+        nextSlide();
+      } else {
+        prevSlide();
+      }
+    }
+  }, { passive: true });
+
+  renderState();
+})();
+  </script>
+</body>
+</html>

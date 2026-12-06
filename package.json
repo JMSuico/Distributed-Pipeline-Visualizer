@@ -14,12 +14,13 @@
     "start:worker2": "tsx src/backend/workers/worker2-transform.ts",
     "start:worker3": "tsx src/backend/workers/worker3-package.ts",
     "start:backend": "concurrently -n \"ORCH,W1,W2,W3\" -c \"cyan,blue,magenta,yellow\" \"npm run start:orchestrator\" \"npm run start:worker1\" \"npm run start:worker2\" \"npm run start:worker3\"",
-    "build:backend": "npx esbuild src/backend/orchestrator/server.ts --bundle --platform=node --target=node20 --outfile=dist-backend/orchestrator.cjs && npx esbuild src/backend/workers/worker1-extract.ts --bundle --platform=node --target=node20 --outfile=dist-backend/worker1.cjs && npx esbuild src/backend/workers/worker2-transform.ts --bundle --platform=node --target=node20 --outfile=dist-backend/worker2.cjs && npx esbuild src/backend/workers/worker3-package.ts --bundle --platform=node --target=node20 --outfile=dist-backend/worker3.cjs",
+    "build:backend": "npx esbuild src/backend/orchestrator/server.ts --bundle --platform=node --target=node20 --outfile=dist-backend/orchestrator.cjs && npx esbuild src/backend/workers/worker1-extract.ts --bundle --platform=node --target=node20 --outfile=dist-backend/worker1.cjs && npx esbuild src/backend/workers/worker2-transform.ts --bundle --platform=node --target=node20 --outfile=dist-backend/worker2.cjs && npx esbuild src/backend/workers/worker3-package.ts --bundle --platform=node --target=node20 --outfile=dist-backend/worker3.cjs && node -e \"import('node:fs').then(fs => { fs.mkdirSync('dist-backend/bin/7zip', { recursive: true }); fs.copyFileSync('node_modules/node-unrar-js/dist/js/unrar.wasm', 'dist-backend/unrar.wasm'); fs.cpSync('node_modules/7zip-bin/win', 'dist-backend/bin/7zip/win', { recursive: true }); })\"",
     "build:electron": "npm run build:backend && tsc -p tsconfig.electron.json && node -e \"import('node:fs').then(fs => fs.writeFileSync('dist-electron/package.json', JSON.stringify({type:'commonjs'})))\"",
     "electron:dev": "concurrently -k \"npm run dev\" \"wait-on tcp:5173 && electron .\"",
     "dist:dir": "npm run build && npm run build:electron && electron-builder --win --dir",
     "dist:portable": "npm run build && npm run build:electron && electron-builder --win portable",
     "dist:installer": "npm run build && npm run build:electron && electron-builder --win nsis",
+    "dist:all": "npm run build && npm run build:electron && electron-builder --win nsis portable",
     "dist": "npm run dist:installer",
     "start": "npm run start:backend"
   },
@@ -47,18 +48,24 @@
     },
     "nsis": {
       "oneClick": false,
+      "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": true,
+      "shortcutName": "Distributed Pipeline Visualizer",
+      "uninstallDisplayName": "Distributed Pipeline Visualizer"
     }
   },
   "dependencies": {
+    "7zip-bin": "^5.2.0",
     "adm-zip": "^0.5.16",
     "archiver": "^7.0.1",
     "cors": "^2.8.5",
     "express": "^4.21.2",
     "lucide-react": "^1.16.0",
     "multer": "^1.4.5-lts.1",
+    "node-unrar-js": "^2.0.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "ws": "^8.18.0"
@@ -79,6 +86,7 @@
     "electron": "^39.2.4",
     "electron-builder": "^26.18.0",
     "postcss": "^8.4.49",
+    "pptxgenjs": "^4.0.1",
     "tailwindcss": "^3.4.16",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",

@@ -1,0 +1,156 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b0f17" />
+      <stop offset="100%" stop-color="#111827" />
+    </linearGradient>
+    <linearGradient id="blueCard" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e293b" />
+      <stop offset="100%" stop-color="#0f172a" />
+    </linearGradient>
+    <linearGradient id="purpleCard" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2e1065" stop-opacity="0.6" />
+      <stop offset="100%" stop-color="#0f172a" />
+    </linearGradient>
+    <linearGradient id="emeraldCard" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#064e3b" stop-opacity="0.5" />
+      <stop offset="100%" stop-color="#0f172a" />
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="6" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#38bdf8" />
+    </marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#10b981" />
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#a855f7" />
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1000" height="560" fill="url(#bgGrad)" rx="16" />
+  <rect width="996" height="556" x="2" y="2" fill="none" stroke="#1f2937" stroke-width="2" rx="14" />
+
+  <!-- Grid Pattern Overlay -->
+  <g opacity="0.1" stroke="#38bdf8" stroke-width="1">
+    <line x1="100" y1="0" x2="100" y2="560" stroke-dasharray="4 8" />
+    <line x1="300" y1="0" x2="300" y2="560" stroke-dasharray="4 8" />
+    <line x1="520" y1="0" x2="520" y2="560" stroke-dasharray="4 8" />
+    <line x1="750" y1="0" x2="750" y2="560" stroke-dasharray="4 8" />
+    <line x1="0" y1="140" x2="1000" y2="140" stroke-dasharray="4 8" />
+    <line x1="0" y1="280" x2="1000" y2="280" stroke-dasharray="4 8" />
+    <line x1="0" y1="420" x2="1000" y2="420" stroke-dasharray="4 8" />
+  </g>
+
+  <!-- Title Badge -->
+  <rect x="40" y="30" width="340" height="34" rx="8" fill="#1e1b4b" stroke="#6366f1" stroke-width="1" />
+  <text x="55" y="52" fill="#818cf8" font-family="system-ui, sans-serif" font-size="12" font-weight="700" letter-spacing="1.5">PROJECT 1 ARCHITECTURE TOPOLOGY</text>
+  <text x="40" y="95" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="22" font-weight="800">ChronosFS: Byzantine Fault-Tolerant Merkle-DAG Filesystem</text>
+
+  <!-- Connectors -->
+  <!-- Client to Quorum -->
+  <path d="M 180 260 L 260 260" stroke="#38bdf8" stroke-width="2.5" fill="none" marker-end="url(#arrow-blue)" />
+  <!-- Quorum to Merkle DAG -->
+  <path d="M 430 260 L 490 260" stroke="#a855f7" stroke-width="2.5" fill="none" marker-end="url(#arrow-purple)" />
+  <!-- Merkle DAG to PBFT Cluster -->
+  <path d="M 680 230 L 750 200" stroke="#10b981" stroke-width="2" fill="none" marker-end="url(#arrow-emerald)" />
+  <path d="M 680 260 L 750 260" stroke="#10b981" stroke-width="2" fill="none" marker-end="url(#arrow-emerald)" />
+  <path d="M 680 290 L 750 320" stroke="#10b981" stroke-width="2" fill="none" marker-end="url(#arrow-emerald)" />
+  <!-- Merkle DAG down to CAS Storage -->
+  <path d="M 585 340 L 585 400" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4 4" fill="none" marker-end="url(#arrow-blue)" />
+
+  <!-- Node 1: Client Layer -->
+  <g transform="translate(40, 190)">
+    <rect width="140" height="140" rx="12" fill="url(#blueCard)" stroke="#38bdf8" stroke-width="1.5" />
+    <circle cx="28" cy="28" r="6" fill="#38bdf8" filter="url(#glow)" />
+    <text x="42" y="32" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11" font-weight="600">CLIENT RUNTIME</text>
+    <text x="20" y="65" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="14" font-weight="700">FUSE Virtual</text>
+    <text x="20" y="85" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="14" font-weight="700">Driver Mount</text>
+    <rect x="18" y="102" width="104" height="22" rx="4" fill="#0f172a" stroke="#334155" />
+    <text x="26" y="117" fill="#38bdf8" font-family="monospace" font-size="10">POSIX / VFS</text>
+  </g>
+
+  <!-- Node 2: Quorum-Lease Caching Layer -->
+  <g transform="translate(260, 170)">
+    <rect width="170" height="180" rx="12" fill="url(#purpleCard)" stroke="#a855f7" stroke-width="1.5" />
+    <circle cx="28" cy="28" r="6" fill="#a855f7" filter="url(#glow)" />
+    <text x="42" y="32" fill="#c084fc" font-family="system-ui, sans-serif" font-size="11" font-weight="600">QUORUM-LEASE</text>
+    <text x="20" y="65" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="14" font-weight="700">Ephemeral Cache</text>
+    <text x="20" y="83" fill="#cbd5e1" font-family="system-ui, sans-serif" font-size="11">Time-bounded leases</text>
+    <line x1="20" y1="98" x2="150" y2="98" stroke="#334155" />
+    <text x="20" y="118" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11">Lease Timeout: <tspan fill="#38bdf8">1500ms</tspan></text>
+    <text x="20" y="136" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11">Quorum: <tspan fill="#10b981">2F + 1 Nodes</tspan></text>
+    <text x="20" y="154" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11">Dirty Write Barrier: <tspan fill="#f59e0b">Strict</tspan></text>
+  </g>
+
+  <!-- Node 3: Merkle-DAG Versioning Engine -->
+  <g transform="translate(490, 170)">
+    <rect width="190" height="180" rx="12" fill="url(#emeraldCard)" stroke="#10b981" stroke-width="1.5" />
+    <circle cx="28" cy="28" r="6" fill="#10b981" filter="url(#glow)" />
+    <text x="42" y="32" fill="#6ee7b7" font-family="system-ui, sans-serif" font-size="11" font-weight="600">MERKLE-DAG ENGINE</text>
+    <text x="20" y="65" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="14" font-weight="700">Deduplicated Tree</text>
+    <text x="20" y="83" fill="#cbd5e1" font-family="system-ui, sans-serif" font-size="11">Content-Addressed Nodes</text>
+    <line x1="20" y1="98" x2="170" y2="98" stroke="#334155" />
+    <text x="20" y="118" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11">Chunk Size: <tspan fill="#38bdf8">64 KB Roll</tspan></text>
+    <text x="20" y="136" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11">Hash: <tspan fill="#10b981">BLAKE3 / SHA256</tspan></text>
+    <text x="20" y="154" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11">History: <tspan fill="#c084fc">Git-like DAG</tspan></text>
+  </g>
+
+  <!-- Node 4: PBFT Byzantine Consensus Cluster -->
+  <g transform="translate(750, 130)">
+    <rect width="210" height="260" rx="12" fill="#0f172a" stroke="#6366f1" stroke-width="1.5" />
+    <rect x="15" y="15" width="180" height="30" rx="6" fill="#1e1b4b" />
+    <text x="26" y="35" fill="#a5b4fc" font-family="system-ui, sans-serif" font-size="12" font-weight="700">PBFT CONSENSUS CLUSTER</text>
+    
+    <!-- Replica Nodes -->
+    <g transform="translate(15, 60)">
+      <rect width="180" height="42" rx="6" fill="#1e293b" stroke="#334155" />
+      <circle cx="16" cy="21" r="5" fill="#10b981" />
+      <text x="32" y="25" fill="#f1f5f9" font-family="monospace" font-size="12">Node Alpha (Primary)</text>
+    </g>
+    <g transform="translate(15, 110)">
+      <rect width="180" height="42" rx="6" fill="#1e293b" stroke="#334155" />
+      <circle cx="16" cy="21" r="5" fill="#10b981" />
+      <text x="32" y="25" fill="#f1f5f9" font-family="monospace" font-size="12">Node Beta (Replica)</text>
+    </g>
+    <g transform="translate(15, 160)">
+      <rect width="180" height="42" rx="6" fill="#1e293b" stroke="#334155" />
+      <circle cx="16" cy="21" r="5" fill="#ef4444" />
+      <text x="32" y="25" fill="#f87171" font-family="monospace" font-size="12">Node Gamma (Faulty)</text>
+    </g>
+    <g transform="translate(15, 210)">
+      <rect width="180" height="38" rx="6" fill="#1e293b" stroke="#334155" />
+      <circle cx="16" cy="19" r="5" fill="#10b981" />
+      <text x="32" y="23" fill="#f1f5f9" font-family="monospace" font-size="12">Node Delta (Replica)</text>
+    </g>
+  </g>
+
+  <!-- Bottom: Content-Addressable Storage (CAS) -->
+  <g transform="translate(490, 400)">
+    <rect width="190" height="120" rx="10" fill="#090d16" stroke="#334155" stroke-dasharray="6 4" />
+    <text x="20" y="32" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="700">CAS CHUNK REPOSITORY</text>
+    <text x="20" y="55" fill="#64748b" font-family="monospace" font-size="11">hash[0..2] / hash[2..64]</text>
+    <rect x="20" y="70" width="40" height="32" rx="4" fill="#1e293b" stroke="#38bdf8" />
+    <rect x="68" y="70" width="40" height="32" rx="4" fill="#1e293b" stroke="#38bdf8" />
+    <rect x="116" y="70" width="40" height="32" rx="4" fill="#1e293b" stroke="#38bdf8" />
+    <text x="30" y="90" fill="#38bdf8" font-family="monospace" font-size="10">C1</text>
+    <text x="78" y="90" fill="#38bdf8" font-family="monospace" font-size="10">C2</text>
+    <text x="126" y="90" fill="#38bdf8" font-family="monospace" font-size="10">C3</text>
+  </g>
+
+  <!-- Byzantine Guarantee Tag -->
+  <g transform="translate(750, 410)">
+    <rect width="210" height="100" rx="8" fill="#1e1b4b" stroke="#818cf8" stroke-width="1" />
+    <text x="16" y="28" fill="#c7d2fe" font-family="system-ui, sans-serif" font-size="11" font-weight="700">BYZANTINE TOLERANCE (BFT)</text>
+    <text x="16" y="50" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11">Tolerates up to <tspan fill="#38bdf8" font-weight="700">f &lt; (N - 1) / 3</tspan></text>
+    <text x="16" y="70" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11">malicious or crashed nodes.</text>
+    <text x="16" y="88" fill="#10b981" font-family="system-ui, sans-serif" font-size="10">3f+1 = 4 nodes tolerate 1 fault</text>
+  </g>
+
+  <!-- Footer Info -->
+  <text x="40" y="525" fill="#64748b" font-family="monospace" font-size="11">CHRONOS-FS SPEC v1.0.4 | MERKLE ROOTS &amp; QUORUM MUTEX | PROTOCOL PORT :7100-:7104</text>
+</svg>
